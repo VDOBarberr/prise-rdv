@@ -48,6 +48,16 @@ const SERVICES = [
     price: "20€",
     description: "Changement de style complet (+2 mois de repousse)",
   },
+  {
+    name: "Coupe Refresh",
+    price: "10€",
+    description: "Tarif réservé aux cheveux avec une seule semaine de pousse.",
+  },
+  {
+    name: "Coupe + Barbe Refresh",
+    price: "15€",
+    description: "Tarif réservé aux cheveux avec une seule semaine de pousse.",
+  },
 ]
 
 function Booking() {
@@ -258,6 +268,20 @@ function Booking() {
                 <span className="text-[9px] uppercase tracking-widest text-gray-400 font-bold block mb-1">Horaire</span>
                 <span className="text-lg font-bold text-[#0A0A0A]">{confirmationData.time}</span>
               </div>
+            </div>
+
+            <div className="bg-gray-50 border border-black/5 rounded-2xl p-5 mb-6 text-left">
+              <span className="text-[9px] uppercase tracking-widest text-gray-400 font-bold block mb-2">Adresse du rendez-vous</span>
+              <p className="text-base font-bold text-[#0A0A0A]">20 Rue du Marteloir</p>
+              <p className="text-sm text-gray-600 mb-4">80910 Bouchoir</p>
+              <a
+                href="https://www.google.com/maps/search/?api=1&query=20%20Rue%20du%20Marteloir%2C%2080910%20Bouchoir"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center bg-[#0A0A0A] text-white font-bold text-xs uppercase tracking-wider px-5 py-3 rounded-xl hover:bg-gray-800 transition-colors"
+              >
+                Ouvrir l’itinéraire
+              </a>
             </div>
 
             <p className="text-xs text-gray-500 uppercase tracking-widest font-bold">
