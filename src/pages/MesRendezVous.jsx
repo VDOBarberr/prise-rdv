@@ -1,139 +1,172 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../services/supabase";
 
-function MesRendezVous() {
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+// ---------------------------------------------------------------------------
+// Fonctions pures hors du composant (jamais recréées au rendu)
+// ---------------------------------------------------------------------------
 
-  const [appointments, setAppointments] = useState([]);
+// FORMATAGE LISIBLE DE LA DATE (YYYY-MM-DD -> DD/MM/YYYY)
+function formatDate(rawDate) {
+  if (!rawDate) return "";
+  const cleanDate = rawDate.split("T")[0];
+  const [year, month, day] = cleanDate.split("-");
+  if (!year || !month || !day) return rawDate;
+  return `${day}/${month}/${year}`;
+}
 
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState("");
+// DATE + HEURE -> timestamp en heure locale ("11h00", "11:00", "9h"…)
+function getAppointmentTime(item) {
+  if (!item?.date || !item?.time) return 0;
 
-  // ÉTATS POUR LE DÉCALAGE DE RDV
-  const [reschedulingAppointment, setReschedulingAppointment] = useState(null);
+  const [year, month, day] = String(item.date).split("T")[0].split("-").map(Number);
+  if (!year || !month || !day) return 0;
+
+  const match = String(item.time).match(/^(\d{1,2})\s*[h:]?\s*(\d{2})?$/i);
+  if (!match) return 0;
+
+  return new Date(year, month - 1, day, Number(match[1]), Number(match[2] || 0), 0).getTime();
+}
+
+// NORMALISATION DU TÉLÉPHONE (+33 6 XX... -> 06XX...)
+function cleanPhoneNumber(rawPhone) {
+  if (!rawPhone) return "";
+
+  let cleaned = rawPhone.replace(/[\s\.\-\(\)]/g, "");
+
+  if (cleaned.startsWith("+33")) {
+    cleaned = "0" + cleaned.slice(3);
+  } else if (cleaned.startsWith("33") && cleaned.length > 10) {
+    cleaned = "0" + cleaned.slice(2);
+  }
+
+  return cleaned;
+}
+
+// Date du jour en heure locale (toISOString() donne la date UTC, décalée d'un jour après minuit en France)
+function getTodayDate() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function isSlotInPast(dateStr, timeStr) {
+  const at = getAppointmentTime({ date: dateStr, time: timeStr });
+  return at !== 0 && at <= Date.now();
+}
+
+const HOUR_MS = 1000 * 60 * 60;
+
+// Styles hors du composant : chaîne constante.
+// - halo en dégradé radial (au lieu d'un flou de 140px animé en continu)
+// - plus de backdrop-filter sur chaque carte, plus de "transition: all"
+// - animations coupées si l'utilisateur demande moins de mouvement
+const STYLES = `
+  @keyframes subtlePulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.1); }
+  }
+
+  @keyframes lightSweep {
+    0% { transform: translateX(-150%) skewX(-25deg); }
+    100% { transform: translateX(250%) skewX(-25deg); }
+  }
+
+  .anim-pulse { animation: subtlePulse 25s ease-in-out infinite; }
+
+  .halo {
+    background: radial-gradient(circle, rgba(0,0,0,0.045) 0%, rgba(0,0,0,0.018) 35%, transparent 70%);
+  }
+
+  .card-luxury {
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    transition: background-color 0.4s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .btn-badass {
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.35s ease;
+    user-select: none;
+  }
+
+  .btn-badass::before {
+    content: '';
+    position: absolute;
+    top: -50%;
+    left: -50%;
+    width: 50%;
+    height: 200%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+    transform: translateX(-150%) skewX(-25deg);
+  }
+
+  .btn-badass:hover::before {
+    animation: lightSweep 0.85s ease-in-out infinite;
+  }
+
+  .btn-badass:hover {
+    transform: translateY(-3px) scale(1.02);
+    box-shadow: 0 20px 40px -10px rgba(7, 7, 9, 0.35);
+  }
+
+  .btn-badass:active {
+    transform: translateY(2px) scale(0.95) !important;
+  }
+
+  .card-appointment {
+    transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .card-appointment:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .anim-pulse, .btn-badass:hover::before { animation: none; }
+  }
+`;
+
+// Arrière-plan statique : créé une seule fois, React ne le recompare jamais
+const BACKGROUND = (
+  <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+    <div className="halo absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] rounded-full anim-pulse" />
+    <div
+      className="absolute inset-0 opacity-[0.04]"
+      style={{ backgroundImage: "radial-gradient(#000000 1px, transparent 1px)", backgroundSize: "32px 32px" }}
+    />
+  </div>
+);
+
+// ---------------------------------------------------------------------------
+// Modale de décalage : son état est local, la page entière ne se re-rend plus
+// à chaque choix de date ou de créneau
+// ---------------------------------------------------------------------------
+function RescheduleModal({ appointment, onClose, onDone }) {
   const [newDate, setNewDate] = useState("");
   const [availableTimes, setAvailableTimes] = useState([]);
   const [selectedTime, setSelectedTime] = useState("");
   const [loadingSlots, setLoadingSlots] = useState(false);
-  const [rescheduleMessage, setRescheduleMessage] = useState("");
+  const [message, setMessage] = useState("");
   const [rescheduling, setRescheduling] = useState(false);
 
-  // FORMATAGE LISIBLE DE LA DATE (YYYY-MM-DD -> DD/MM/YYYY)
-  function formatDate(rawDate) {
-    if (!rawDate) return "";
-    const cleanDate = rawDate.split("T")[0];
-    const [year, month, day] = cleanDate.split("-");
-    if (!year || !month || !day) return rawDate;
-    return `${day}/${month}/${year}`;
-  }
-
-  // FONCTION POUR TRANSFORMER DATE + HEURE EN OBJET DATE JS
-  function getAppointmentDateTime(item) {
-    if (!item.date || !item.time) return new Date(0);
-    const dateStr = item.date.split("T")[0]; // YYYY-MM-DD
-    const timeFormatted = item.time.replace("h", ":"); // "11h00" -> "11:00"
-    return new Date(`${dateStr}T${timeFormatted}:00`);
-  }
-
-  // FONCTION DE NORMALISATION DU TÉLÉPHONE (+33 6 XX... -> 06XX...)
-  function cleanPhoneNumber(rawPhone) {
-    if (!rawPhone) return "";
-    
-    let cleaned = rawPhone.replace(/[\s\.\-\(\)]/g, "");
-
-    if (cleaned.startsWith("+33")) {
-      cleaned = "0" + cleaned.slice(3);
-    } else if (cleaned.startsWith("33") && cleaned.length > 10) {
-      cleaned = "0" + cleaned.slice(2);
-    }
-
-    return cleaned;
-  }
-
-  // RECHERCHE UNIVERSELLE DE RDV
-  async function searchAppointments(e) {
-    if (e && e.preventDefault) e.preventDefault();
-
-    setMessage("");
-    setAppointments([]);
-
-    if (!name.trim() || !phone.trim()) {
-      setMessage("Veuillez renseigner votre nom et votre téléphone.");
-      return;
-    }
-
-    setLoading(true);
-
-    try {
-      const cleanName = name.trim();
-      const searchedPhone = cleanPhoneNumber(phone);
-
-      const { data, error } = await supabase
-        .from("appointments")
-        .select("*")
-        .ilike("name", `%${cleanName}%`);
-
-      if (error) {
-        console.error("Erreur recherche :", error);
-        setMessage("Une erreur est survenue lors de la recherche.");
-        return;
-      }
-
-      const filtered = (data || []).filter((item) => {
-        const dbPhoneClean = cleanPhoneNumber(item.phone);
-        return dbPhoneClean.includes(searchedPhone) || searchedPhone.includes(dbPhoneClean);
-      });
-
-      if (filtered.length === 0) {
-        setMessage("Aucun rendez-vous trouvé. Vérifiez le nom et le numéro de téléphone.");
-        return;
-      }
-
-      setAppointments(filtered);
-    } catch (error) {
-      console.error(error);
-      setMessage("Une erreur inattendue est survenue.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  // RÈGLE DES 24H PRÉCISE
-  function canReschedule(appointment) {
-    if (!appointment?.date || !appointment?.time) return false;
-
-    try {
-      const apptDate = getAppointmentDateTime(appointment);
-      const now = new Date();
-
-      const diffInMs = apptDate.getTime() - now.getTime();
-      const diffInHours = diffInMs / (1000 * 60 * 60);
-
-      return diffInHours >= 24;
-    } catch (err) {
-      return false;
-    }
-  }
-
-  // OUVRIR LA MODALE DE DÉCALAGE
-  function openRescheduleModal(appointment) {
-    setReschedulingAppointment(appointment);
-    setNewDate("");
-    setAvailableTimes([]);
-    setSelectedTime("");
-    setRescheduleMessage("");
-  }
+  const slotsRequestId = useRef(0);
 
   // RECHERCHER LES CRÉNEAUX DISPONIBLES
   async function handleDateChange(e) {
     const selectedDate = e.target.value;
+    const requestId = ++slotsRequestId.current;
+
     setNewDate(selectedDate);
     setSelectedTime("");
-    setRescheduleMessage("");
+    setMessage("");
 
     if (!selectedDate) {
       setAvailableTimes([]);
+      setLoadingSlots(false);
       return;
     }
 
@@ -142,42 +175,49 @@ function MesRendezVous() {
     try {
       const { data: availData, error: availError } = await supabase
         .from("availability")
-        .select("*")
+        .select("id,time")
         .eq("date", selectedDate)
-        .eq("active", true);
+        .eq("active", true)
+        .order("time", { ascending: true });
+
+      // Réponse obsolète (autre date choisie entre-temps) : ignorée
+      if (requestId !== slotsRequestId.current) return;
 
       if (availError) {
         console.error(availError);
-        setRescheduleMessage("Erreur lors de la récupération des créneaux.");
-        setLoadingSlots(false);
+        setMessage("Erreur lors de la récupération des créneaux.");
         return;
       }
 
-      setAvailableTimes(availData || []);
-      if (!availData || availData.length === 0) {
-        setRescheduleMessage("Aucun créneau disponible pour cette date.");
+      // Les créneaux déjà passés (aujourd'hui) ne sont plus proposés
+      const slots = (availData || []).filter((slot) => !isSlotInPast(selectedDate, slot.time));
+
+      setAvailableTimes(slots);
+      if (slots.length === 0) {
+        setMessage("Aucun créneau disponible pour cette date.");
       }
     } catch (err) {
+      if (requestId !== slotsRequestId.current) return;
       console.error(err);
-      setRescheduleMessage("Erreur lors du chargement des créneaux.");
+      setMessage("Erreur lors du chargement des créneaux.");
     } finally {
-      setLoadingSlots(false);
+      if (requestId === slotsRequestId.current) setLoadingSlots(false);
     }
   }
 
   // CONFIRMER LE DÉCALAGE SANS CRÉER DE DOUBLONS
   async function confirmReschedule() {
-    if (!reschedulingAppointment || !newDate || !selectedTime) {
-      setRescheduleMessage("Veuillez sélectionner une date et une heure.");
+    if (!appointment || !newDate || !selectedTime) {
+      setMessage("Veuillez sélectionner une date et une heure.");
       return;
     }
 
     setRescheduling(true);
-    setRescheduleMessage("");
+    setMessage("");
 
     try {
-      const oldDate = reschedulingAppointment.date?.split("T")[0];
-      const oldTime = reschedulingAppointment.time;
+      const oldDate = appointment.date?.split("T")[0];
+      const oldTime = appointment.time;
 
       const { error: updateError } = await supabase
         .from("appointments")
@@ -185,7 +225,7 @@ function MesRendezVous() {
           date: newDate,
           time: selectedTime,
         })
-        .eq("id", reschedulingAppointment.id);
+        .eq("id", appointment.id);
 
       if (updateError) throw updateError;
 
@@ -197,10 +237,7 @@ function MesRendezVous() {
           .eq("time", oldTime);
 
         if (existingSlots && existingSlots.length > 0) {
-          await supabase
-            .from("availability")
-            .update({ active: true })
-            .eq("id", existingSlots[0].id);
+          await supabase.from("availability").update({ active: true }).eq("id", existingSlots[0].id);
 
           if (existingSlots.length > 1) {
             const idsToDelete = existingSlots.slice(1).map((s) => s.id);
@@ -219,113 +256,216 @@ function MesRendezVous() {
         .eq("date", newDate)
         .eq("time", selectedTime);
 
-      setReschedulingAppointment(null);
-      await searchAppointments();
+      onDone();
     } catch (err) {
       console.error(err);
-      setRescheduleMessage("Une erreur est survenue lors du décalage.");
-    } finally {
+      setMessage("Une erreur est survenue lors du décalage.");
       setRescheduling(false);
     }
   }
 
-  // FILTRAGE ET TRI DES RENDEZ-VOUS (FUTURS vs PASSÉS)
-  const now = new Date();
+  return (
+    <div className="fixed inset-0 z-[999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-6">
+      <div className="w-full max-w-lg card-luxury rounded-[2.5rem] p-8 sm:p-10 shadow-2xl max-h-[90vh] overflow-y-auto bg-white border border-black/10">
 
-  // RDV à venir
-  const upcomingAppointments = appointments
-    .filter((item) => getAppointmentDateTime(item) >= now)
-    .sort((a, b) => getAppointmentDateTime(a) - getAppointmentDateTime(b));
+        <div className="flex items-start justify-between mb-6">
+          <div>
+            <span className="text-[9px] uppercase tracking-[0.35em] text-gray-500 font-extrabold block mb-1">
+              Modification
+            </span>
+            <h2 className="font-serif text-2xl sm:text-3xl font-black text-[#070709]">
+              Choisir un nouveau créneau
+            </h2>
+          </div>
 
-  // RDV passés (Archives)
-  const pastAppointments = appointments
-    .filter((item) => getAppointmentDateTime(item) < now)
-    .sort((a, b) => getAppointmentDateTime(b) - getAppointmentDateTime(a));
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-10 h-10 rounded-full border border-black/10 flex items-center justify-center font-bold text-lg hover:bg-black hover:text-white transition-colors cursor-pointer"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="space-y-5">
+          <div className="bg-black/5 p-4 rounded-2xl text-xs">
+            <p className="text-gray-500 uppercase tracking-widest font-bold text-[9px] mb-1">RDV actuel</p>
+            <p className="font-bold text-black text-sm">
+              {formatDate(appointment.date)} à {appointment.time} ({appointment.service})
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-[10px] uppercase tracking-[0.25em] text-gray-600 font-bold mb-2">
+              Nouvelle Date
+            </label>
+            <input
+              type="date"
+              value={newDate}
+              min={getTodayDate()}
+              onChange={handleDateChange}
+              className="w-full bg-[#FAFAF8] border border-black/10 p-3.5 rounded-xl text-sm font-medium outline-none focus:border-black focus:bg-white transition-colors"
+            />
+          </div>
+
+          {newDate && (
+            <div>
+              <label className="block text-[10px] uppercase tracking-[0.25em] text-gray-600 font-bold mb-2">
+                Créneaux disponibles
+              </label>
+
+              {loadingSlots ? (
+                <p className="text-xs text-gray-500 italic">Recherche des disponibilités...</p>
+              ) : availableTimes.length > 0 ? (
+                <div className="grid grid-cols-3 gap-2">
+                  {availableTimes.map((slot) => (
+                    <button
+                      key={slot.id || slot.time}
+                      type="button"
+                      onClick={() => setSelectedTime(slot.time)}
+                      className={`p-3 rounded-xl text-xs font-bold border transition-[background-color,border-color,box-shadow,transform] cursor-pointer ${
+                        selectedTime === slot.time
+                          ? "bg-black text-white border-black shadow-md scale-[1.02]"
+                          : "bg-gray-50 text-black border-black/10 hover:border-black"
+                      }`}
+                    >
+                      {slot.time}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-gray-500 italic">{message || "Choisissez une autre date."}</p>
+              )}
+            </div>
+          )}
+
+          {message && availableTimes.length > 0 && (
+            <div className="text-xs font-semibold text-center text-red-600">{message}</div>
+          )}
+
+          <div className="flex gap-3 pt-4">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 border border-black/10 py-4 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-gray-100 transition-colors cursor-pointer"
+            >
+              Annuler
+            </button>
+
+            <button
+              type="button"
+              disabled={!selectedTime || rescheduling}
+              onClick={confirmReschedule}
+              className="btn-badass flex-1 bg-[#070709] text-white py-4 rounded-xl text-xs font-black uppercase tracking-wider shadow-lg disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              {rescheduling ? "Modification..." : "Confirmer"}
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
+function MesRendezVous() {
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+
+  const [appointments, setAppointments] = useState([]);
+
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+
+  const [reschedulingAppointment, setReschedulingAppointment] = useState(null);
+
+  // "Maintenant" stable, rafraîchi chaque minute (avant : recalculé à chaque rendu)
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // RECHERCHE DE RDV
+  // silent = true : on rafraîchit la liste sans la vider (utilisé après un décalage)
+  async function runSearch({ silent = false } = {}) {
+    setMessage("");
+    if (!silent) setAppointments([]);
+
+    if (!name.trim() || !phone.trim()) {
+      setMessage("Veuillez renseigner votre nom et votre téléphone.");
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      // Les caractères % _ \ saisis par l'utilisateur sont de simples lettres, pas des jokers
+      const cleanName = name.trim().replace(/[\\%_]/g, "\\$&");
+      const searchedPhone = cleanPhoneNumber(phone);
+
+      // Seules les colonnes affichées sont demandées (l'email n'est jamais utilisé ici)
+      const { data, error } = await supabase
+        .from("appointments")
+        .select("id,name,phone,service,date,time,status")
+        .ilike("name", `%${cleanName}%`);
+
+      if (error) {
+        console.error("Erreur recherche :", error);
+        setMessage("Une erreur est survenue lors de la recherche.");
+        return;
+      }
+
+      const filtered = (data || []).filter((item) => {
+        const dbPhoneClean = cleanPhoneNumber(item.phone);
+        return dbPhoneClean.includes(searchedPhone) || searchedPhone.includes(dbPhoneClean);
+      });
+
+      if (filtered.length === 0) {
+        setAppointments([]);
+        setMessage("Aucun rendez-vous trouvé. Vérifiez le nom et le numéro de téléphone.");
+        return;
+      }
+
+      setAppointments(filtered);
+    } catch (error) {
+      console.error(error);
+      setMessage("Une erreur inattendue est survenue.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    runSearch();
+  }
+
+  // Dates calculées une seule fois, puis tri (avant : dates recréées à chaque rendu et à chaque comparaison)
+  const { upcomingAppointments, pastAppointments } = useMemo(() => {
+    const rows = appointments.map((item) => ({ item, at: getAppointmentTime(item) }));
+
+    const upcoming = rows.filter((row) => row.at >= nowMs).sort((a, b) => a.at - b.at);
+    const past = rows.filter((row) => row.at < nowMs).sort((a, b) => b.at - a.at);
+
+    return { upcomingAppointments: upcoming, pastAppointments: past };
+  }, [appointments, nowMs]);
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-[#070709] overflow-hidden relative selection:bg-black selection:text-white font-sans pb-28">
-      
-      <style>{`
-        @keyframes rotateSlow {
-          0% { transform: rotate(0deg) scale(1); }
-          50% { transform: rotate(180deg) scale(1.1); }
-          100% { transform: rotate(360deg) scale(1); }
-        }
 
-        @keyframes lightSweep {
-          0% { transform: translateX(-150%) skewX(-25deg); }
-          100% { transform: translateX(250%) skewX(-25deg); }
-        }
+      <style>{STYLES}</style>
 
-        .anim-rotate { animation: rotateSlow 25s linear infinite; }
-
-        .card-luxury {
-          background: rgba(255, 255, 255, 0.85);
-          backdrop-filter: blur(20px);
-          border: 1px solid rgba(0, 0, 0, 0.08);
-          transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-
-        .btn-badass {
-          position: relative;
-          overflow: hidden;
-          transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
-          user-select: none;
-        }
-
-        .btn-badass::before {
-          content: '';
-          position: absolute;
-          top: -50%;
-          left: -50%;
-          width: 50%;
-          height: 200%;
-          background: linear-gradient(
-            90deg,
-            transparent,
-            rgba(255, 255, 255, 0.45),
-            transparent
-          );
-          transform: translateX(-150%) skewX(-25deg);
-        }
-
-        .btn-badass:hover::before {
-          animation: lightSweep 0.85s ease-in-out infinite;
-        }
-
-        .btn-badass:hover {
-          transform: translateY(-3px) scale(1.02);
-          box-shadow: 0 20px 40px -10px rgba(7, 7, 9, 0.35);
-        }
-
-        .btn-badass:active {
-          transform: translateY(2px) scale(0.95) !important;
-        }
-
-        .card-appointment {
-          transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-
-        .card-appointment:hover {
-          transform: translateY(-5px);
-          box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
-        }
-      `}</style>
-
-      {/* BACKGROUND ANIMÉ */}
-      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[650px] h-[650px] bg-black/[0.025] rounded-full blur-[140px] anim-rotate" />
-        <div 
-          className="absolute inset-0 opacity-[0.04]" 
-          style={{ backgroundImage: 'radial-gradient(#000000 1px, transparent 1px)', backgroundSize: '32px 32px' }} 
-        />
-      </div>
+      {BACKGROUND}
 
       <div className="relative z-10 max-w-4xl mx-auto px-6 md:px-10 pt-12">
-        
+
         {/* HEADER */}
         <div className="text-center mb-12">
-          <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-black/10 bg-black/5 backdrop-blur-md text-[10px] tracking-[0.35em] uppercase text-gray-600 font-extrabold mb-8 cursor-default">
+          <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-black/10 bg-black/5 text-[10px] tracking-[0.35em] uppercase text-gray-600 font-extrabold mb-8 cursor-default">
             <span className="w-1.5 h-1.5 rounded-full bg-black animate-ping" />
             Suivi des réservations
           </div>
@@ -386,8 +526,8 @@ function MesRendezVous() {
             </div>
           </div>
 
-          <form onSubmit={searchAppointments} className="space-y-6">
-            
+          <form onSubmit={handleSubmit} className="space-y-6">
+
             <div>
               <label className="block text-[10px] uppercase tracking-[0.25em] text-gray-600 font-bold mb-2.5">
                 Nom complet
@@ -397,7 +537,7 @@ function MesRendezVous() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Ex: Dupont"
-                className="w-full bg-white/80 border border-black/10 p-4 md:p-5 rounded-2xl text-black placeholder-gray-400 outline-none transition-all duration-300 focus:border-black focus:ring-1 focus:ring-black focus:bg-white shadow-sm"
+                className="w-full bg-white/80 border border-black/10 p-4 md:p-5 rounded-2xl text-black placeholder-gray-400 outline-none transition-[border-color,box-shadow,background-color] duration-300 focus:border-black focus:ring-1 focus:ring-black focus:bg-white shadow-sm"
               />
             </div>
 
@@ -410,7 +550,7 @@ function MesRendezVous() {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="Ex: 0612345678 ou +33612345678"
-                className="w-full bg-[#FAFAF8] border border-black/10 p-4 md:p-5 rounded-2xl text-black placeholder-gray-400 outline-none transition-all duration-300 focus:border-black focus:ring-1 focus:ring-black focus:bg-white shadow-sm"
+                className="w-full bg-[#FAFAF8] border border-black/10 p-4 md:p-5 rounded-2xl text-black placeholder-gray-400 outline-none transition-[border-color,box-shadow,background-color] duration-300 focus:border-black focus:ring-1 focus:ring-black focus:bg-white shadow-sm"
               />
             </div>
 
@@ -434,7 +574,7 @@ function MesRendezVous() {
         {/* AFFICHAGE DES RÉSULTATS */}
         {appointments.length > 0 && (
           <section className="card-luxury rounded-[2.5rem] p-8 md:p-12 shadow-xl relative overflow-hidden">
-            
+
             {/* SECTION 1 : RENDEZ-VOUS À VENIR */}
             <div className="flex items-center gap-4 mb-8">
               <div className="w-12 h-12 rounded-full bg-black text-white flex items-center justify-center font-bold text-lg shadow-md">
@@ -456,8 +596,9 @@ function MesRendezVous() {
               </div>
             ) : (
               <div className="space-y-6 mb-12">
-                {upcomingAppointments.map((appointment) => {
-                  const canChange = canReschedule(appointment);
+                {upcomingAppointments.map(({ item: appointment, at }) => {
+                  // Règle des 24 h
+                  const canChange = at - nowMs >= 24 * HOUR_MS;
 
                   return (
                     <div
@@ -469,27 +610,21 @@ function MesRendezVous() {
                           <p className="text-[9px] uppercase tracking-[0.3em] text-gray-400 font-extrabold mb-1">
                             Date
                           </p>
-                          <p className="font-serif text-2xl font-bold">
-                            {formatDate(appointment.date)}
-                          </p>
+                          <p className="font-serif text-2xl font-bold">{formatDate(appointment.date)}</p>
                         </div>
 
                         <div className="bg-white/5 p-4 rounded-2xl border border-white/5">
                           <p className="text-[9px] uppercase tracking-[0.3em] text-gray-400 font-extrabold mb-1">
                             Heure
                           </p>
-                          <p className="font-serif text-2xl font-bold">
-                            {appointment.time}
-                          </p>
+                          <p className="font-serif text-2xl font-bold">{appointment.time}</p>
                         </div>
 
                         <div className="bg-white/5 p-4 rounded-2xl border border-white/5">
                           <p className="text-[9px] uppercase tracking-[0.3em] text-gray-400 font-extrabold mb-1">
                             Prestation
                           </p>
-                          <p className="font-serif text-xl font-bold text-gray-200">
-                            {appointment.service}
-                          </p>
+                          <p className="font-serif text-xl font-bold text-gray-200">{appointment.service}</p>
                         </div>
 
                         <div className="bg-white/5 p-4 rounded-2xl border border-white/5 flex flex-col justify-between">
@@ -509,8 +644,8 @@ function MesRendezVous() {
                           {canChange ? (
                             <button
                               type="button"
-                              onClick={() => openRescheduleModal(appointment)}
-                              className="px-5 py-2.5 bg-white text-black hover:bg-gray-200 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer"
+                              onClick={() => setReschedulingAppointment(appointment)}
+                              className="px-5 py-2.5 bg-white text-black hover:bg-gray-200 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer"
                             >
                               Décaler mon RDV
                             </button>
@@ -557,15 +692,13 @@ function MesRendezVous() {
                 </div>
 
                 <div className="space-y-4 opacity-75">
-                  {pastAppointments.map((appointment) => (
+                  {pastAppointments.map(({ item: appointment }) => (
                     <div
                       key={appointment.id}
                       className="bg-gray-100 border border-gray-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                     >
                       <div>
-                        <p className="font-serif font-bold text-base text-gray-800">
-                          {appointment.service}
-                        </p>
+                        <p className="font-serif font-bold text-base text-gray-800">{appointment.service}</p>
                         <p className="text-xs text-gray-500 font-medium">
                           Passé le {formatDate(appointment.date)} à {appointment.time}
                         </p>
@@ -584,111 +717,15 @@ function MesRendezVous() {
 
         {/* MODALE REPROGRAMMATION */}
         {reschedulingAppointment && (
-          <div className="fixed inset-0 z-[999] bg-black/60 backdrop-blur-md flex items-center justify-center p-6">
-            <div className="w-full max-w-lg card-luxury rounded-[2.5rem] p-8 sm:p-10 shadow-2xl max-h-[90vh] overflow-y-auto bg-white border border-black/10">
-              
-              <div className="flex items-start justify-between mb-6">
-                <div>
-                  <span className="text-[9px] uppercase tracking-[0.35em] text-gray-500 font-extrabold block mb-1">
-                    Modification
-                  </span>
-                  <h2 className="font-serif text-2xl sm:text-3xl font-black text-[#070709]">
-                    Choisir un nouveau créneau
-                  </h2>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setReschedulingAppointment(null)}
-                  className="w-10 h-10 rounded-full border border-black/10 flex items-center justify-center font-bold text-lg hover:bg-black hover:text-white transition-colors cursor-pointer"
-                >
-                  ×
-                </button>
-              </div>
-
-              <div className="space-y-5">
-                <div className="bg-black/5 p-4 rounded-2xl text-xs">
-                  <p className="text-gray-500 uppercase tracking-widest font-bold text-[9px] mb-1">RDV actuel</p>
-                  <p className="font-bold text-black text-sm">
-                    {formatDate(reschedulingAppointment.date)} à {reschedulingAppointment.time} ({reschedulingAppointment.service})
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] uppercase tracking-[0.25em] text-gray-600 font-bold mb-2">
-                    Nouvelle Date
-                  </label>
-                  <input
-                    type="date"
-                    value={newDate}
-                    min={new Date().toISOString().split("T")[0]}
-                    onChange={handleDateChange}
-                    className="w-full bg-[#FAFAF8] border border-black/10 p-3.5 rounded-xl text-sm font-medium outline-none focus:border-black focus:bg-white transition-all"
-                  />
-                </div>
-
-                {newDate && (
-                  <div>
-                    <label className="block text-[10px] uppercase tracking-[0.25em] text-gray-600 font-bold mb-2">
-                      Créneaux disponibles
-                    </label>
-
-                    {loadingSlots ? (
-                      <p className="text-xs text-gray-500 italic">Recherche des disponibilités...</p>
-                    ) : availableTimes.length > 0 ? (
-                      <div className="grid grid-cols-3 gap-2">
-                        {availableTimes.map((slot) => (
-                          <button
-                            key={slot.id || slot.time}
-                            type="button"
-                            onClick={() => setSelectedTime(slot.time)}
-                            className={`p-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                              selectedTime === slot.time
-                                ? "bg-black text-white border-black shadow-md scale-[1.02]"
-                                : "bg-gray-50 text-black border-black/10 hover:border-black"
-                            }`}
-                          >
-                            {slot.time}
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-gray-500 italic">
-                        {rescheduleMessage || "Choisissez une autre date."}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {rescheduleMessage && availableTimes.length > 0 && (
-                  <div className="text-xs font-semibold text-center text-red-600">
-                    {rescheduleMessage}
-                  </div>
-                )}
-
-                <div className="flex gap-3 pt-4">
-                  <button
-                    type="button"
-                    onClick={() => setReschedulingAppointment(null)}
-                    className="flex-1 border border-black/10 py-4 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-gray-100 transition-colors cursor-pointer"
-                  >
-                    Annuler
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!selectedTime || rescheduling}
-                    onClick={confirmReschedule}
-                    className="btn-badass flex-1 bg-[#070709] text-white py-4 rounded-xl text-xs font-black uppercase tracking-wider shadow-lg disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    {rescheduling ? "Modification..." : "Confirmer"}
-                  </button>
-                </div>
-
-              </div>
-
-            </div>
-          </div>
+          <RescheduleModal
+            key={reschedulingAppointment.id}
+            appointment={reschedulingAppointment}
+            onClose={() => setReschedulingAppointment(null)}
+            onDone={() => {
+              setReschedulingAppointment(null);
+              runSearch({ silent: true });
+            }}
+          />
         )}
 
       </div>

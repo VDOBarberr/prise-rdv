@@ -1,16 +1,21 @@
 import React, { useState, useEffect, useRef } from "react";
 
-// Styles CSS extraits pour éviter les injections/recalculs à chaque re-rendu
+// Styles hors du composant (chaîne constante, jamais recréée).
+// Optimisations par rapport à la version précédente :
+// - plus de backdrop-filter sur chaque carte (très coûteux en GPU)
+// - plus de will-change permanent (une couche GPU par élément = mémoire gaspillée)
+// - plus d'animation de letter-spacing (déclenche un recalcul de mise en page)
+// - halo d'arrière-plan en radial-gradient au lieu d'un blur de 150px animé
+// - animations coupées si l'utilisateur demande moins de mouvement
 const STYLES = `
-  @keyframes subtleRotate {
-    0% { transform: rotate(0deg) scale(1); }
-    50% { transform: rotate(180deg) scale(1.15); }
-    100% { transform: rotate(360deg) scale(1); }
+  @keyframes subtlePulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.15); }
   }
 
   @keyframes marqueeSlow {
-    0% { transform: translateX(0%); }
-    100% { transform: translateX(-50%); }
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(-50%, 0, 0); }
   }
 
   @keyframes lightSweep {
@@ -18,15 +23,17 @@ const STYLES = `
     100% { transform: translateX(250%) skewX(-25deg); }
   }
 
-  .anim-rotate { animation: subtleRotate 25s linear infinite; }
-  .anim-marquee { animation: marqueeSlow 18s linear infinite; }
+  .anim-pulse { animation: subtlePulse 25s ease-in-out infinite; }
+  .anim-marquee { animation: marqueeSlow 18s linear infinite; will-change: transform; }
+
+  .halo {
+    background: radial-gradient(circle, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.02) 35%, transparent 70%);
+  }
 
   .card-luxury {
     background: rgba(0, 0, 0, 0.02);
-    backdrop-filter: blur(20px);
     border: 1px solid rgba(0, 0, 0, 0.08);
     transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.4s ease, border-color 0.4s ease, box-shadow 0.4s ease;
-    will-change: transform;
   }
 
   .card-luxury:hover {
@@ -40,7 +47,6 @@ const STYLES = `
     background: #070709;
     color: #FFFFFF;
     transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s ease;
-    will-change: transform;
   }
 
   .card-luxury:hover .price-badge {
@@ -53,7 +59,6 @@ const STYLES = `
     overflow: hidden;
     transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.35s ease;
     user-select: none;
-    will-change: transform;
   }
 
   .btn-badass::before {
@@ -63,12 +68,7 @@ const STYLES = `
     left: -50%;
     width: 50%;
     height: 200%;
-    background: linear-gradient(
-      90deg,
-      transparent,
-      rgba(255, 255, 255, 0.45),
-      transparent
-    );
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
     transform: translateX(-150%) skewX(-25deg);
   }
 
@@ -92,7 +92,6 @@ const STYLES = `
     overflow: hidden;
     transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
     user-select: none;
-    will-change: transform;
   }
 
   .btn-badass-secondary:hover {
@@ -107,81 +106,117 @@ const STYLES = `
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1) !important;
     transition: transform 0.1s cubic-bezier(0.4, 0, 0.2, 1) !important;
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    .anim-pulse, .anim-marquee, .btn-badass:hover::before { animation: none; }
+  }
 `;
 
-function Home() {
-  const [showBottomBar, setShowBottomBar] = useState(false);
-  
-  // Utilisation d'une ref pour suivre la dernière position sans re-rendre la page
+// Données statiques hors du composant : aucune recréation à chaque rendu.
+const SERVICES = [
+  {
+    id: "coupe",
+    num: "01",
+    price: "15 €",
+    title: "Coupe",
+    desc: "Une coupe personnalisée adaptée à votre style, avec un travail précis des longueurs, des volumes et des finitions pour un résultat soigné.",
+    featured: false,
+  },
+  {
+    id: "coupe-barbe",
+    num: "02 // POPULAIRE",
+    price: "20 €",
+    title: "Coupe + Barbe",
+    desc: "Une prestation complète pour harmoniser la coupe de cheveux et la barbe, avec un travail précis des longueurs, des volumes et des contours pour un style soigné.",
+    featured: true,
+  },
+  {
+    id: "transformation",
+    num: "03",
+    price: "20 €",
+    title: "Coupe Transformation",
+    desc: "C’est une coupe réalisée après environ 2 mois de pousse pour pouvoir restructurer la chevelure. Elle permet de modifier la forme, la longueur et le volume afin de créer un nouveau style.",
+    featured: false,
+  },
+];
+
+const MARQUEE_ITEMS = ["COUPE 15€", "COUPE + BARBE 20€", "TRANSFORMATION 20€", "COUPE 15€"];
+
+// Le scroll vit dans son propre composant : quand la barre apparaît ou disparaît,
+// seule cette petite partie est re-rendue, pas toute la page.
+function FloatingBar() {
+  const [visible, setVisible] = useState(false);
   const lastScrollY = useRef(0);
   const ticking = useRef(false);
 
   useEffect(() => {
     const handleScroll = () => {
-      if (!ticking.current) {
-        window.requestAnimationFrame(() => {
-          const currentScrollY = window.scrollY;
-
-          // Mise à jour de l'état UNIQUEMENT si le statut de visibilité change
-          if (currentScrollY > lastScrollY.current && currentScrollY > 100) {
-            setShowBottomBar((prev) => (prev ? prev : true));
-          } else if (currentScrollY < lastScrollY.current) {
-            setShowBottomBar((prev) => (!prev ? prev : false));
-          }
-
-          lastScrollY.current = currentScrollY;
-          ticking.current = false;
-        });
-
-        ticking.current = true;
-      }
+      if (ticking.current) return;
+      ticking.current = true;
+      window.requestAnimationFrame(() => {
+        const y = window.scrollY;
+        if (y > lastScrollY.current && y > 100) {
+          setVisible((prev) => (prev ? prev : true));
+        } else if (y < lastScrollY.current) {
+          setVisible((prev) => (!prev ? prev : false));
+        }
+        lastScrollY.current = y;
+        ticking.current = false;
+      });
     };
 
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
+  return (
+    <div
+      aria-hidden={!visible}
+      className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-lg transition-[opacity,transform] duration-500 ease-in-out ${
+        visible
+          ? "opacity-100 translate-y-0 pointer-events-auto"
+          : "opacity-0 translate-y-12 pointer-events-none"
+      }`}
+    >
+      <div className="card-luxury rounded-full px-6 py-3.5 flex items-center justify-between border border-black/15 shadow-2xl bg-white/80 backdrop-blur-md">
+        <div className="flex items-center gap-3">
+          {/* L'animation ne tourne que lorsque la barre est visible */}
+          <span className={`w-2.5 h-2.5 rounded-full bg-black ${visible ? "animate-ping" : ""}`} />
+          <span className="font-serif font-black tracking-widest text-xs uppercase">VDO Barber</span>
+        </div>
+        <a
+          href="/reservation"
+          tabIndex={visible ? 0 : -1}
+          className="btn-badass bg-[#070709] text-white text-[10px] font-black uppercase tracking-[0.2em] px-6 py-3 rounded-full shadow-xl"
+        >
+          Réserver
+        </a>
+      </div>
+    </div>
+  );
+}
+
+function Home() {
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-[#070709] overflow-hidden relative selection:bg-black selection:text-white font-sans">
 
       <style>{STYLES}</style>
 
-      {/* ARRIÈRE-PLAN ANIMÉ & DYNAMIQUE */}
+      {/* ARRIÈRE-PLAN */}
       <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] bg-black/[0.03] rounded-full blur-[150px] anim-rotate" />
-        
-        <div 
-          className="absolute inset-0 opacity-[0.05]" 
-          style={{ backgroundImage: 'radial-gradient(#000000 1px, transparent 1px)', backgroundSize: '32px 32px' }} 
+        <div className="halo absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] rounded-full anim-pulse" />
+        <div
+          className="absolute inset-0 opacity-[0.05]"
+          style={{ backgroundImage: "radial-gradient(#000000 1px, transparent 1px)", backgroundSize: "32px 32px" }}
         />
       </div>
 
-      {/* BANDEAU FLOTTANT EN BAS */}
-      <div 
-        className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-lg transition-all duration-500 ease-in-out ${
-          showBottomBar 
-            ? 'opacity-100 translate-y-0 pointer-events-auto' 
-            : 'opacity-0 translate-y-12 pointer-events-none'
-        }`}
-      >
-        <div className="card-luxury rounded-full px-6 py-3.5 flex items-center justify-between border border-black/15 shadow-2xl bg-white/80 backdrop-blur-xl">
-          <div className="flex items-center gap-3">
-            <span className="w-2.5 h-2.5 rounded-full bg-black animate-ping" />
-            <span className="font-serif font-black tracking-widest text-xs uppercase">VDO Barber</span>
-          </div>
-          <a
-            href="/reservation"
-            className="btn-badass bg-[#070709] text-white text-[10px] font-black uppercase tracking-[0.2em] px-6 py-3 rounded-full shadow-xl"
-          >
-            Réserver
-          </a>
-        </div>
-      </div>
+      <FloatingBar />
 
       {/* HERO SECTION */}
       <section className="relative z-10 min-h-screen flex flex-col justify-center items-center text-center px-6 pt-20 pb-16">
-        
-        <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-black/10 bg-black/5 backdrop-blur-md text-[10px] tracking-[0.35em] uppercase text-gray-600 font-extrabold mb-8 transition-transform duration-300 hover:scale-105 cursor-default">
+
+        <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-black/10 bg-black/5 text-[10px] tracking-[0.35em] uppercase text-gray-600 font-extrabold mb-8 transition-transform duration-300 hover:scale-105 cursor-default">
           Haute Coiffure Masculine
         </div>
 
@@ -210,24 +245,26 @@ function Home() {
 
       </section>
 
-      {/* MARQUEE DÉFILANT */}
+      {/* MARQUEE : deux séries identiques pour une boucle sans saut, quelle que soit la largeur d'écran */}
       <div className="relative z-10 py-5 border-y border-black/10 bg-black/[0.02] overflow-hidden whitespace-nowrap">
-        <div className="inline-block anim-marquee">
-          <span className="text-2xl md:text-4xl font-serif font-black uppercase tracking-widest text-black/20 mx-8">COUPE 15€</span>
-          <span className="text-2xl md:text-4xl font-serif italic text-black/50 mx-8">·</span>
-          <span className="text-2xl md:text-4xl font-serif font-black uppercase tracking-widest text-black/20 mx-8">COUPE + BARBE 20€</span>
-          <span className="text-2xl md:text-4xl font-serif italic text-black/50 mx-8">·</span>
-          <span className="text-2xl md:text-4xl font-serif font-black uppercase tracking-widest text-black/20 mx-8">TRANSFORMATION 20€</span>
-          <span className="text-2xl md:text-4xl font-serif italic text-black/50 mx-8">·</span>
-          <span className="text-2xl md:text-4xl font-serif font-black uppercase tracking-widest text-black/20 mx-8">COUPE 15€</span>
-          <span className="text-2xl md:text-4xl font-serif italic text-black/50 mx-8">·</span>
+        <div className="flex w-max anim-marquee">
+          {[0, 1].map((copy) => (
+            <div key={copy} className="flex shrink-0 items-center" aria-hidden={copy === 1}>
+              {MARQUEE_ITEMS.map((label, i) => (
+                <React.Fragment key={i}>
+                  <span className="text-2xl md:text-4xl font-serif font-black uppercase tracking-widest text-black/20 mx-8">{label}</span>
+                  <span className="text-2xl md:text-4xl font-serif italic text-black/50 mx-8">·</span>
+                </React.Fragment>
+              ))}
+            </div>
+          ))}
         </div>
       </div>
 
       {/* SECTION PHILOSOPHIE */}
       <section id="philosophie" className="relative z-10 py-32 px-6 md:px-16">
         <div className="max-w-6xl mx-auto grid md:grid-cols-2 gap-12 items-center">
-          
+
           <div>
             <span className="text-xs uppercase tracking-[0.5em] text-gray-500 font-extrabold block mb-4">01 // PHILOSOPHIE</span>
             <h2 className="font-serif text-5xl md:text-7xl font-bold leading-tight text-[#070709]">
@@ -248,7 +285,7 @@ function Home() {
       {/* SECTION SERVICES & TARIFS */}
       <section id="tarifs" className="relative z-10 py-32 px-6 md:px-16">
         <div className="max-w-6xl mx-auto">
-          
+
           <div className="flex flex-col md:flex-row md:items-end justify-between mb-20 gap-6">
             <div>
               <span className="text-xs uppercase tracking-[0.5em] text-gray-500 font-extrabold block mb-4">02 // MENU & TARIFS</span>
@@ -259,84 +296,52 @@ function Home() {
             </p>
           </div>
 
-          {/* GRILLE DE CARTE DES PRIX */}
           <div className="grid md:grid-cols-3 gap-8">
-            
-            {/* SERVICE 1 : COUPE */}
-            <div className="card-luxury p-10 rounded-[2.5rem] flex flex-col justify-between min-h-[440px] relative overflow-hidden group">
-              <div>
-                <div className="flex justify-between items-start">
-                  <span className="text-xs uppercase tracking-[0.3em] text-gray-500 font-bold">01</span>
-                  <div className="price-badge px-5 py-2.5 rounded-full font-black text-xl shadow-lg">
-                    15 €
+            {SERVICES.map((s) => (
+              <div
+                key={s.id}
+                className={`card-luxury p-10 rounded-[2.5rem] flex flex-col justify-between min-h-[440px] relative overflow-hidden group ${
+                  s.featured ? "bg-black/5 border-black/30 shadow-xl md:-translate-y-6" : ""
+                }`}
+              >
+                <div>
+                  <div className="flex justify-between items-start">
+                    <span className={`text-xs uppercase tracking-[0.3em] font-bold ${s.featured ? "text-gray-700" : "text-gray-500"}`}>
+                      {s.num}
+                    </span>
+                    <div className="price-badge px-5 py-2.5 rounded-full font-black text-xl shadow-lg">{s.price}</div>
                   </div>
+
+                  <h3 className="font-serif text-3xl font-bold mt-8 mb-4 text-[#070709] transition-transform duration-300 group-hover:translate-x-1">
+                    {s.title}
+                  </h3>
+                  <p className={`text-sm font-light leading-relaxed ${s.featured ? "text-gray-800" : "text-gray-600"}`}>
+                    {s.desc}
+                  </p>
                 </div>
 
-                <h3 className="font-serif text-3xl font-bold mt-8 mb-4 text-[#070709] transition-transform duration-300 group-hover:translate-x-1">Coupe</h3>
-                <p className="text-gray-600 text-sm font-light leading-relaxed">
-                  Une coupe personnalisée adaptée à votre style, avec un travail précis des longueurs, des volumes et des finitions pour un résultat soigné.
-                </p>
+                <a
+                  href="/reservation"
+                  className={`btn-badass-secondary p-4 -mx-4 rounded-xl pt-6 border-t flex justify-between items-center text-xs font-bold uppercase tracking-widest ${
+                    s.featured
+                      ? "border-black/20 text-[#070709]"
+                      : "border-black/10 text-gray-600 group-hover:text-black"
+                  }`}
+                >
+                  <span>Réservation</span>
+                  <span className="text-lg group-hover:translate-x-3 transition-transform duration-300">→</span>
+                </a>
               </div>
-
-              <a href="/reservation" className="btn-badass-secondary p-4 -mx-4 rounded-xl pt-6 border-t border-black/10 flex justify-between items-center text-xs font-bold uppercase tracking-widest text-gray-600 group-hover:text-black">
-                <span className="group-hover:tracking-[0.2em] transition-all duration-300">Réservation</span>
-                <span className="text-lg group-hover:translate-x-3 transition-transform duration-300">→</span>
-              </a>
-            </div>
-
-            {/* SERVICE 2 : COUPE + BARBE */}
-            <div className="card-luxury p-10 rounded-[2.5rem] flex flex-col justify-between min-h-[440px] relative overflow-hidden group bg-black/5 border-black/30 shadow-xl md:-translate-y-6">
-              <div>
-                <div className="flex justify-between items-start">
-                  <span className="text-xs uppercase tracking-[0.3em] text-gray-700 font-bold">02 // POPULAIRE</span>
-                  <div className="price-badge px-5 py-2.5 rounded-full font-black text-xl shadow-lg">
-                    20 €
-                  </div>
-                </div>
-
-                <h3 className="font-serif text-3xl font-bold mt-8 mb-4 text-[#070709] transition-transform duration-300 group-hover:translate-x-1">Coupe + Barbe</h3>
-                <p className="text-gray-800 text-sm font-light leading-relaxed">
-                  Une prestation complète pour harmoniser la coupe de cheveux et la barbe, avec un travail précis des longueurs, des volumes et des contours pour un style soigné.
-                </p>
-              </div>
-
-              <a href="/reservation" className="btn-badass-secondary p-4 -mx-4 rounded-xl pt-6 border-t border-black/20 flex justify-between items-center text-xs font-bold uppercase tracking-widest text-[#070709]">
-                <span className="group-hover:tracking-[0.2em] transition-all duration-300">Réservation</span>
-                <span className="text-lg group-hover:translate-x-3 transition-transform duration-300">→</span>
-              </a>
-            </div>
-
-            {/* SERVICE 3 : TRANSFORMATION */}
-            <div className="card-luxury p-10 rounded-[2.5rem] flex flex-col justify-between min-h-[440px] relative overflow-hidden group">
-              <div>
-                <div className="flex justify-between items-start">
-                  <span className="text-xs uppercase tracking-[0.3em] text-gray-500 font-bold">03</span>
-                  <div className="price-badge px-5 py-2.5 rounded-full font-black text-xl shadow-lg">
-                    20 €
-                  </div>
-                </div>
-
-                <h3 className="font-serif text-3xl font-bold mt-8 mb-4 text-[#070709] transition-transform duration-300 group-hover:translate-x-1">Coupe Transformation</h3>
-                <p className="text-gray-600 text-sm font-light leading-relaxed">
-                  C’est une coupe réalisée après environ 2 mois de pousse pour pouvoir restructurer la chevelure. Elle permet de modifier la forme, la longueur et le volume afin de créer un nouveau style.
-                </p>
-              </div>
-
-              <a href="/reservation" className="btn-badass-secondary p-4 -mx-4 rounded-xl pt-6 border-t border-black/10 flex justify-between items-center text-xs font-bold uppercase tracking-widest text-gray-600 group-hover:text-black">
-                <span className="group-hover:tracking-[0.2em] transition-all duration-300">Réservation</span>
-                <span className="text-lg group-hover:translate-x-3 transition-transform duration-300">→</span>
-              </a>
-            </div>
-
+            ))}
           </div>
 
         </div>
       </section>
 
-      {/* SECTION RÉSERVATION / CTA FINAL */}
+      {/* CTA FINAL */}
       <section className="relative z-10 py-36 px-6 text-center border-t border-black/10">
         <div className="max-w-3xl mx-auto">
-          
+
           <h2 className="font-serif text-6xl md:text-8xl font-black tracking-tight mb-8 text-[#070709]">
             Prenez rendez-vous <br />
             <span className="italic font-light text-gray-500">chez VDO Barber</span>

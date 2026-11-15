@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { supabase } from "../services/supabase"
 
 function formatPhoneNumber(phone) {
@@ -80,9 +80,16 @@ function Booking() {
     service: "",
   })
 
+  // Numéro de la dernière requête : une réponse plus ancienne est ignorée
+  // (sinon, en changeant de date rapidement, les créneaux d'une autre date pouvaient s'afficher)
+  const slotsRequestId = useRef(0)
+
   async function loadAvailability(date) {
+    const requestId = ++slotsRequestId.current
+
     if (!date) {
       setAvailability([])
+      setLoadingSlots(false)
       return
     }
 
@@ -98,6 +105,8 @@ function Booking() {
         .eq("active", true)
         .order("time", { ascending: true })
 
+      if (requestId !== slotsRequestId.current) return
+
       if (error) {
         console.error("Erreur chargement disponibilités :", error)
         setAvailability([])
@@ -107,11 +116,12 @@ function Booking() {
 
       setAvailability(data || [])
     } catch (error) {
+      if (requestId !== slotsRequestId.current) return
       console.error("Erreur chargement disponibilités :", error)
       setAvailability([])
       setMessage("Impossible de charger les créneaux. Réessayez.")
     } finally {
-      setLoadingSlots(false)
+      if (requestId === slotsRequestId.current) setLoadingSlots(false)
     }
   }
 

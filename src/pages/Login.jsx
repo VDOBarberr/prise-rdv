@@ -2,6 +2,91 @@ import React, { useState } from "react";
 import { supabase } from "../services/supabase";
 import { useNavigate } from "react-router-dom";
 
+// Styles hors du composant : chaîne constante.
+// - halo en dégradé radial (au lieu d'un flou de 140px animé en continu)
+// - plus de backdrop-filter sur la carte (le fond est quasi uni, aucun effet visible)
+// - plus de "transition: all"
+// - animations coupées si l'utilisateur demande moins de mouvement
+const STYLES = `
+  @keyframes subtlePulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.1); }
+  }
+
+  @keyframes lightSweep {
+    0% { transform: translateX(-150%) skewX(-25deg); }
+    100% { transform: translateX(250%) skewX(-25deg); }
+  }
+
+  .anim-pulse { animation: subtlePulse 25s ease-in-out infinite; }
+
+  .halo {
+    background: radial-gradient(circle, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.02) 35%, transparent 70%);
+  }
+
+  .card-login {
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    box-shadow: 0 30px 60px -12px rgba(0, 0, 0, 0.08);
+    transition: border-color 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .card-login:hover {
+    border-color: rgba(0, 0, 0, 0.15);
+    box-shadow: 0 35px 70px -10px rgba(0, 0, 0, 0.12);
+  }
+
+  .btn-badass {
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.35s ease;
+    user-select: none;
+  }
+
+  .btn-badass::before {
+    content: '';
+    position: absolute;
+    top: -50%;
+    left: -50%;
+    width: 50%;
+    height: 200%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+    transform: translateX(-150%) skewX(-25deg);
+  }
+
+  .btn-badass:hover::before {
+    animation: lightSweep 0.85s ease-in-out infinite;
+  }
+
+  .btn-badass:hover {
+    transform: translateY(-3px) scale(1.02);
+    box-shadow: 0 20px 40px -10px rgba(7, 7, 9, 0.35);
+  }
+
+  .btn-badass:active {
+    transform: translateY(2px) scale(0.95) !important;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2) !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .anim-pulse, .btn-badass:hover::before { animation: none; }
+  }
+`;
+
+// Arrière-plan statique : créé une seule fois, React ne le recompare jamais
+const BACKGROUND = (
+  <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+    <div className="halo absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] rounded-full anim-pulse" />
+    <div
+      className="absolute inset-0 opacity-[0.04]"
+      style={{ backgroundImage: "radial-gradient(#000000 1px, transparent 1px)", backgroundSize: "32px 32px" }}
+    />
+  </div>
+);
+
+const INPUT_CLASS =
+  "w-full bg-[#FAFAF8] border border-black/10 p-4 rounded-2xl text-black placeholder-gray-400 text-sm outline-none transition-[border-color,box-shadow,background-color,transform] duration-300 focus:border-black focus:ring-1 focus:ring-black focus:bg-white focus:scale-[1.01] shadow-sm";
+
 function Login() {
   const navigate = useNavigate();
 
@@ -43,85 +128,14 @@ function Login() {
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-[#070709] flex items-center justify-center px-6 relative overflow-hidden font-sans selection:bg-black selection:text-white">
-      
-      {/* STYLES & ANIMATIONS DE LUXE */}
-      <style>{`
-        @keyframes rotateSlow {
-          0% { transform: rotate(0deg) scale(1); }
-          50% { transform: rotate(180deg) scale(1.1); }
-          100% { transform: rotate(360deg) scale(1); }
-        }
 
-        @keyframes lightSweep {
-          0% { transform: translateX(-150%) skewX(-25deg); }
-          100% { transform: translateX(250%) skewX(-25deg); }
-        }
+      <style>{STYLES}</style>
 
-        .anim-rotate { animation: rotateSlow 25s linear infinite; }
-
-        .card-login {
-          background: rgba(255, 255, 255, 0.85);
-          backdrop-filter: blur(20px);
-          border: 1px solid rgba(0, 0, 0, 0.08);
-          box-shadow: 0 30px 60px -12px rgba(0, 0, 0, 0.08);
-          transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-
-        .card-login:hover {
-          border-color: rgba(0, 0, 0, 0.15);
-          box-shadow: 0 35px 70px -10px rgba(0, 0, 0, 0.12);
-        }
-
-        .btn-badass {
-          position: relative;
-          overflow: hidden;
-          transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
-          user-select: none;
-        }
-
-        .btn-badass::before {
-          content: '';
-          position: absolute;
-          top: -50%;
-          left: -50%;
-          width: 50%;
-          height: 200%;
-          background: linear-gradient(
-            90deg,
-            transparent,
-            rgba(255, 255, 255, 0.45),
-            transparent
-          );
-          transform: translateX(-150%) skewX(-25deg);
-        }
-
-        .btn-badass:hover::before {
-          animation: lightSweep 0.85s ease-in-out infinite;
-        }
-
-        .btn-badass:hover {
-          transform: translateY(-3px) scale(1.02);
-          box-shadow: 0 20px 40px -10px rgba(7, 7, 9, 0.35);
-        }
-
-        .btn-badass:active {
-          transform: translateY(2px) scale(0.95) !important;
-          box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2) !important;
-        }
-      `}</style>
-
-      {/* ARRIÈRE-PLAN ANIMÉ */}
-      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-black/[0.03] rounded-full blur-[140px] anim-rotate" />
-        <div 
-          className="absolute inset-0 opacity-[0.04]" 
-          style={{ backgroundImage: 'radial-gradient(#000000 1px, transparent 1px)', backgroundSize: '32px 32px' }} 
-        />
-      </div>
+      {BACKGROUND}
 
       {/* CONTENEUR FORMULAIRE */}
       <div className="relative z-10 w-full max-w-md card-login rounded-[2.5rem] p-8 md:p-12">
-        
+
         {/* HEADER */}
         <div className="text-center mb-10">
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-black/10 bg-black/5 text-[9px] tracking-[0.35em] uppercase text-gray-600 font-extrabold mb-6">
@@ -140,7 +154,7 @@ function Login() {
 
         {/* FORMULAIRE */}
         <form onSubmit={handleLogin} className="space-y-5">
-          
+
           {/* EMAIL */}
           <div>
             <label className="block text-[10px] uppercase tracking-[0.25em] text-gray-600 font-bold mb-2">
@@ -152,7 +166,7 @@ function Login() {
               placeholder="admin@vdobarber.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full bg-[#FAFAF8] border border-black/10 p-4 rounded-2xl text-black placeholder-gray-400 text-sm outline-none transition-all duration-300 focus:border-black focus:ring-1 focus:ring-black focus:bg-white focus:scale-[1.01] shadow-sm"
+              className={INPUT_CLASS}
             />
           </div>
 
@@ -167,7 +181,7 @@ function Login() {
               placeholder="••••••••••••"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-[#FAFAF8] border border-black/10 p-4 rounded-2xl text-black placeholder-gray-400 text-sm outline-none transition-all duration-300 focus:border-black focus:ring-1 focus:ring-black focus:bg-white focus:scale-[1.01] shadow-sm"
+              className={INPUT_CLASS}
             />
           </div>
 

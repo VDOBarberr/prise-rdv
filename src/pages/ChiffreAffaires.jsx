@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "../services/supabase";
 
@@ -9,8 +9,6 @@ const TARIFS_SERVICES = {
   "Coupe": 15,
   "Coupe Transformation": 20,
 
-  
-  
   // Esthétique / Onglerie / Ongles
   "Pose Américaine": 45,
   "Gainage VSP": 35,
@@ -20,93 +18,133 @@ const TARIFS_SERVICES = {
   "Nail Art": 5,
 };
 
+// Noms en minuscules calculés une seule fois (avant : recalculés pour chaque rendez-vous)
+const TARIFS_ENTRIES = Object.entries(TARIFS_SERVICES).map(([name, price]) => [name.toLowerCase(), price]);
+
+const MONTHS = [
+  "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
+  "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre",
+];
+
+// Prix écrit dans le nom du service par la page de réservation, ex. "Coupe + Taille Barbe (20€)"
+const PRICE_IN_SERVICE = /\((\d+(?:[.,]\d+)?)\s*€\s*\)/;
+
+const numberFormat = new Intl.NumberFormat("fr-FR");
+const formatEuros = (value) => `${numberFormat.format(value)} €`;
+
+function getPrice(item) {
+  // 1. Colonne de prix explicite, si elle existe
+  const rawPrice = item.price ?? item.prix ?? item.amount ?? item.total;
+  let price = 0;
+
+  if (typeof rawPrice === "number" && rawPrice > 0) {
+    price = rawPrice;
+  } else if (typeof rawPrice === "string") {
+    price = parseFloat(rawPrice.replace(/[^0-9,-]/g, "").replace(",", ".")) || 0;
+  }
+  if (price > 0 || !item.service) return price;
+
+  const serviceName = item.service.trim();
+
+  // 2. Prix indiqué entre parenthèses dans le service (format de la page de réservation)
+  const inName = serviceName.match(PRICE_IN_SERVICE);
+  if (inName) {
+    const parsed = parseFloat(inName[1].replace(",", "."));
+    if (parsed > 0) return parsed;
+  }
+
+  // 3. Tarifaire : nom exact, sinon premier tarif dont le nom est contenu dans le service
+  if (TARIFS_SERVICES[serviceName] !== undefined) return TARIFS_SERVICES[serviceName];
+
+  const lowerName = serviceName.toLowerCase();
+  const found = TARIFS_ENTRIES.find(([key]) => lowerName.includes(key));
+  return found ? found[1] : 0;
+}
+
+function computeStats(appointments) {
+  const monthlyTotals = Array(12).fill(0);
+  const monthlyCounts = Array(12).fill(0);
+  let yearSum = 0;
+
+  for (const item of appointments) {
+    if (item.status === "Annulé" || !item.date) continue;
+
+    const monthIndex = new Date(item.date).getMonth();
+    const price = getPrice(item);
+
+    monthlyTotals[monthIndex] += price;
+    monthlyCounts[monthIndex] += 1;
+    yearSum += price;
+  }
+
+  return {
+    months: MONTHS.map((month, index) => ({
+      month,
+      total: monthlyTotals[index],
+      count: monthlyCounts[index],
+    })),
+    total: yearSum,
+  };
+}
+
 function ChiffreAffaires() {
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
-  const [statsMonth, setStatsMonth] = useState([]);
-  const [totalYear, setTotalYear] = useState(0);
+  const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
+  const [stats, setStats] = useState({ months: [], total: 0 });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
-  const fetchFinancialData = useCallback(async () => {
-    setLoading(true);
-
-    try {
-      const { data: appointments, error } = await supabase
-        .from("appointments")
-        .select("*")
-        .gte("date", `${selectedYear}-01-01`)
-        .lte("date", `${selectedYear}-12-31`);
-
-      if (error) throw error;
-
-      const months = [
-        "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
-        "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"
-      ];
-
-      const monthlyTotals = Array(12).fill(0);
-      const monthlyCounts = Array(12).fill(0);
-      let yearSum = 0;
-
-      (appointments || []).forEach((item) => {
-        if (item.status === "Annulé") return;
-
-        if (item.date) {
-          const dateObj = new Date(item.date);
-          const monthIndex = dateObj.getMonth();
-
-          let priceNum = 0;
-
-          const rawPrice = item.price ?? item.prix ?? item.amount ?? item.total;
-          if (typeof rawPrice === "number" && rawPrice > 0) {
-            priceNum = rawPrice;
-          } else if (typeof rawPrice === "string") {
-            priceNum = parseFloat(rawPrice.replace(/[^0-9,-]/g, "").replace(",", ".")) || 0;
-          }
-
-          if (priceNum === 0 && item.service) {
-            const serviceName = item.service.trim();
-            
-            if (TARIFS_SERVICES[serviceName] !== undefined) {
-              priceNum = TARIFS_SERVICES[serviceName];
-            } else {
-              const foundKey = Object.keys(TARIFS_SERVICES).find((key) =>
-                serviceName.toLowerCase().includes(key.toLowerCase())
-              );
-              if (foundKey) {
-                priceNum = TARIFS_SERVICES[foundKey];
-              }
-            }
-          }
-
-          monthlyTotals[monthIndex] += priceNum;
-          monthlyCounts[monthIndex] += 1;
-          yearSum += priceNum;
-        }
-      });
-
-      const formattedStats = months.map((monthName, index) => ({
-        month: monthName,
-        total: monthlyTotals[index],
-        count: monthlyCounts[index],
-      }));
-
-      setStatsMonth(formattedStats);
-      setTotalYear(yearSum);
-    } catch (err) {
-      console.error("Erreur lors du calcul du CA :", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedYear]);
+  // Années déjà chargées : revenir sur une année est instantané (le cache disparaît en quittant la page)
+  const cacheRef = useRef(new Map());
 
   useEffect(() => {
-    fetchFinancialData();
-  }, [fetchFinancialData]);
+    const cached = cacheRef.current.get(selectedYear);
+    if (cached) {
+      setStats(cached);
+      setError(false);
+      setLoading(false);
+      return;
+    }
+
+    // Évite qu'une réponse lente d'une année précédente écrase l'année affichée
+    let cancelled = false;
+
+    async function load() {
+      setLoading(true);
+      setError(false);
+
+      try {
+        const { data, error: queryError } = await supabase
+          .from("appointments")
+          .select("*")
+          .gte("date", `${selectedYear}-01-01`)
+          // "< 1er janvier suivant" plutôt que "<= 31 décembre" : un rendez-vous du 31 décembre
+          // ne peut plus être oublié si la colonne est un timestamp
+          .lt("date", `${selectedYear + 1}-01-01`);
+
+        if (queryError) throw queryError;
+        if (cancelled) return;
+
+        const computed = computeStats(data || []);
+        cacheRef.current.set(selectedYear, computed);
+        setStats(computed);
+      } catch (err) {
+        console.error("Erreur lors du calcul du CA :", err);
+        if (!cancelled) setError(true);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedYear]);
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-[#070709] p-6 md:p-12 font-sans select-none">
       <div className="max-w-6xl mx-auto space-y-8">
-        
+
         {/* HEADER */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
@@ -144,33 +182,33 @@ function ChiffreAffaires() {
             Total annuel ({selectedYear})
           </span>
           <div className="text-5xl md:text-6xl font-black">
-            {loading ? "..." : `${totalYear.toLocaleString("fr-FR")} €`}
+            {loading || error ? "..." : formatEuros(stats.total)}
           </div>
         </div>
 
         {/* DETAILS MENSUELS */}
-        <div className="bg-white/80 backdrop-blur-md rounded-[2.5rem] p-8 border border-black/10 shadow-sm">
+        <div className="bg-white/80 rounded-[2.5rem] p-8 border border-black/10 shadow-sm">
           <h2 className="text-2xl font-bold mb-6">Détail par mois</h2>
 
           {loading ? (
             <p className="text-gray-500 text-sm italic">Chargement des données...</p>
+          ) : error ? (
+            <p className="text-red-600 text-sm font-bold">
+              Impossible de charger les données de {selectedYear}. Réessayez.
+            </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {statsMonth.map((stat) => (
+              {stats.months.map((stat) => (
                 <div
                   key={stat.month}
                   className="p-5 rounded-2xl bg-[#FAFAF8] border border-black/5 flex items-center justify-between"
                 >
                   <div>
                     <h3 className="font-bold text-base">{stat.month}</h3>
-                    <p className="text-xs text-gray-500">
-                      {stat.count} prestations enregistrées
-                    </p>
+                    <p className="text-xs text-gray-500">{stat.count} prestations enregistrées</p>
                   </div>
                   <div className="text-right">
-                    <span className="font-black text-lg text-[#070709]">
-                      {stat.total.toLocaleString("fr-FR")} €
-                    </span>
+                    <span className="font-black text-lg text-[#070709]">{formatEuros(stat.total)}</span>
                   </div>
                 </div>
               ))}
