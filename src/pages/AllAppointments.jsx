@@ -1,3 +1,4 @@
+import BookingTimeSelect from "../components/BookingTimeSelect";
 import React, { useEffect, useState, useMemo, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "../services/supabase";
@@ -5,10 +6,6 @@ import { supabase } from "../services/supabase";
 // ---------------------------------------------------------------------------
 // Constantes et fonctions pures hors du composant
 // ---------------------------------------------------------------------------
-const TIMES = [
-  "09h00", "10h00", "11h00", "12h00", "13h00",
-  "14h00", "15h00", "16h00", "17h00", "18h00",
-];
 
 const PAGE_SIZE = 50;
 
@@ -184,7 +181,11 @@ const AppointmentRow = React.memo(function AppointmentRow({ item, isPast, onEdit
 // ---------------------------------------------------------------------------
 function EditModal({ appointment, saving, onSave, onDelete, onClose }) {
   const [draft, setDraft] = useState(appointment);
-  const setField = (key, value) => setDraft((prev) => ({ ...prev, [key]: value }));
+  const setField = (key, value) => setDraft((prev) => ({
+    ...prev,
+    [key]: value,
+    ...(key === "date" && value !== prev.date ? { time: "" } : {}),
+  }));
 
   return (
     <div className="fixed inset-0 z-[999] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 animate-fade-in">
@@ -256,17 +257,13 @@ function EditModal({ appointment, saving, onSave, onDelete, onClose }) {
 
             <div>
               <label className={LABEL_CLASS}>Heure</label>
-              <select
-                value={draft.time || ""}
-                onChange={(e) => setField("time", e.target.value)}
+              <BookingTimeSelect
+                appointment={appointment}
+                date={draft.date?.split("T")[0] || ""}
+                time={draft.time || ""}
+                onChange={(value) => setField("time", value)}
                 className={`${INPUT_CLASS} cursor-pointer`}
-              >
-                {TIMES.map((timeOption) => (
-                  <option key={timeOption} value={timeOption}>
-                    {timeOption}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
           </div>
 
@@ -400,12 +397,8 @@ function AllAppointments() {
 
     setSaving(true);
 
-    const oldDate = editingAppointment.date?.split("T")[0];
-    const oldTime = editingAppointment.time;
     const newDate = draft.date?.split("T")[0];
     const newTime = draft.time;
-
-    const slotChanged = oldDate !== newDate || oldTime !== newTime;
 
     const updatedFields = {
       name: draft.name,
@@ -416,106 +409,14 @@ function AllAppointments() {
       time: newTime,
     };
 
-    let reservedNewSlotId = null;
-
     try {
-      if (slotChanged) {
-        if (!newDate || !newTime) {
-          alert("Veuillez sélectionner une date et une heure valides.");
-          return;
-        }
-
-        // Vérifier qu'aucun autre rendez-vous n'occupe déjà ce créneau.
-        // La réservation conditionnelle dans availability ci-dessous reste
-        // la protection principale contre deux modifications simultanées.
-        const { data: conflictingAppointments, error: conflictError } = await supabase
-          .from("appointments")
-          .select("id")
-          .eq("date", newDate)
-          .eq("time", newTime)
-          .neq("id", draft.id)
-          .limit(1);
-
-        if (conflictError) throw conflictError;
-
-        if (conflictingAppointments?.length) {
-          alert("Ce créneau est déjà réservé par un autre client.");
-          return;
-        }
-
-        // Identifier l'ancien créneau pour pouvoir le libérer après
-        // l'enregistrement réussi du nouveau rendez-vous.
-        const { data: oldSlot, error: oldSlotError } = await supabase
-          .from("availability")
-          .select("id")
-          .eq("date", oldDate)
-          .eq("time", oldTime)
-          .maybeSingle();
-
-        if (oldSlotError) throw oldSlotError;
-
-        // Bloquer le nouveau créneau uniquement s'il est encore actif.
-        // Une seule modification peut ainsi obtenir cette ligne.
-        const { data: newSlot, error: newSlotError } = await supabase
-          .from("availability")
-          .update({ active: false })
-          .eq("date", newDate)
-          .eq("time", newTime)
-          .eq("active", true)
-          .select("id")
-          .maybeSingle();
-
-        if (newSlotError) throw newSlotError;
-
-        if (!newSlot) {
-          alert("Ce nouveau créneau n'est plus disponible. Choisissez-en un autre.");
-          return;
-        }
-
-        reservedNewSlotId = newSlot.id;
-
-        // Mettre à jour le rendez-vous après avoir sécurisé le nouveau créneau.
-        const { error: updateError } = await supabase
-          .from("appointments")
-          .update(updatedFields)
-          .eq("id", draft.id);
-
-        if (updateError) throw updateError;
-
-        // Le nouveau rendez-vous est enregistré : on peut libérer l'ancien créneau.
-        if (oldSlot) {
-          const { error: releaseError } = await supabase
-            .from("availability")
-            .update({ active: true })
-            .eq("id", oldSlot.id)
-            .eq("active", false);
-
-          if (releaseError) {
-            console.error("Erreur lors de la libération de l'ancien créneau :", releaseError);
-            alert(
-              "Le rendez-vous a été déplacé, mais l'ancien créneau n'a pas pu être libéré. Vérifiez les disponibilités dans l'administration."
-            );
-          }
-        } else {
-          console.warn(
-            "Ancien créneau introuvable dans availability :",
-            oldDate,
-            oldTime
-          );
-          alert(
-            "Le rendez-vous a été déplacé, mais l'ancien créneau n'existe pas dans la table des disponibilités."
-          );
-        }
-      } else {
-        // Si seule une information client/prestation change, ne pas toucher
-        // aux disponibilités.
-        const { error: updateError } = await supabase
-          .from("appointments")
-          .update(updatedFields)
-          .eq("id", draft.id);
-
-        if (updateError) throw updateError;
-      }
+      const { error } = await supabase
+        .from("appointments")
+        .update(updatedFields)
+        .eq("id", draft.id)
+        .select("id")
+        .single();
+      if (error) throw error;
 
       setAppointments((prev) =>
         prev.map((item) =>
@@ -527,21 +428,9 @@ function AllAppointments() {
     } catch (error) {
       console.error("Erreur lors de la modification du rendez-vous :", error);
 
-      // Si l'enregistrement du rendez-vous a échoué après réservation du
-      // nouveau créneau, tenter de rendre ce dernier à nouveau disponible.
-      if (reservedNewSlotId) {
-        const { error: rollbackError } = await supabase
-          .from("availability")
-          .update({ active: true })
-          .eq("id", reservedNewSlotId)
-          .eq("active", false);
-
-        if (rollbackError) {
-          console.error("Erreur lors de la restauration du nouveau créneau :", rollbackError);
-        }
-      }
-
-      alert("Erreur lors de la modification du rendez-vous. Vérifiez les données et réessayez.");
+      alert(["23P01", "23514"].includes(error?.code)
+        ? "Ce créneau est indisponible. Choisissez-en un autre."
+        : "Erreur lors de la modification du rendez-vous.");
     } finally {
       setSaving(false);
     }

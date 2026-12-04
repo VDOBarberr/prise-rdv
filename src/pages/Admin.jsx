@@ -1,3 +1,4 @@
+import BookingTimeSelect from "../components/BookingTimeSelect";
 import React, { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "../services/supabase";
@@ -208,7 +209,11 @@ const UpcomingAppointments = React.memo(function UpcomingAppointments({ items, o
 function EditModal({ appointment, onSave, onDelete, onClose }) {
   const [draft, setDraft] = useState(appointment);
 
-  const setField = (key, value) => setDraft((prev) => ({ ...prev, [key]: value }));
+  const setField = (key, value) => setDraft((prev) => ({
+    ...prev,
+    [key]: value,
+    ...(key === "date" && value !== prev.date ? { time: "" } : {}),
+  }));
 
   return (
     <div className="fixed inset-0 z-[999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-6 animate-fade-in">
@@ -251,17 +256,13 @@ function EditModal({ appointment, onSave, onDelete, onClose }) {
             <label className="block text-[10px] uppercase tracking-[0.25em] text-gray-600 font-bold mb-1.5">
               Heure
             </label>
-            <select
-              value={draft.time || ""}
-              onChange={(e) => setField("time", e.target.value)}
-              className={INPUT_CLASS}
-            >
-              {TIMES.map((timeOption) => (
-                <option key={timeOption} value={timeOption}>
-                  {timeOption}
-                </option>
-              ))}
-            </select>
+            <BookingTimeSelect
+                appointment={appointment}
+                date={draft.date?.split("T")[0] || ""}
+                time={draft.time || ""}
+                onChange={(value) => setField("time", value)}
+                className={INPUT_CLASS}
+              />
           </div>
 
           <div>
@@ -403,8 +404,8 @@ function Admin() {
   const availabilityMap = useMemo(() => {
     const map = new Map();
     availability.forEach((item) => {
-      if (item.active) {
-        map.set(`${item.date}_${item.time}`, item);
+      if (item.active && item.time) {
+        map.set(`${item.date}_${item.time.replace(":", "h")}`, item);
       }
     });
     return map;
@@ -415,7 +416,7 @@ function Admin() {
     appointments.forEach((item) => {
       const dateStr = item.date?.split("T")[0];
       if (dateStr && item.time) {
-        map.set(`${dateStr}_${item.time}`, item);
+        map.set(`${dateStr}_${item.time.replace(":", "h")}`, item);
       }
     });
     return map;
@@ -457,7 +458,8 @@ function Admin() {
   async function removeAvailability(date, time) {
     setAvailability((prev) => prev.filter((item) => !(item.date === date && item.time === time)));
 
-    const { error } = await supabase.from("availability").delete().eq("date", date).eq("time", time);
+    const { error } = await supabase
+      .from("availability").delete().eq("date", date).in("time", [time, time.replace("h", ":")]);
 
     if (error) {
       console.error(error);
@@ -484,11 +486,15 @@ function Admin() {
         date: updatedAppointment.date,
         time: updatedAppointment.time,
       })
-      .eq("id", updatedAppointment.id);
+      .eq("id", updatedAppointment.id)
+      .select("id")
+      .single();
 
     if (error) {
       console.error(error);
-      alert("Erreur lors de la modification du rendez-vous.");
+      alert(["23P01", "23514"].includes(error.code)
+        ? "Ce créneau est indisponible. Choisissez-en un autre."
+        : "Erreur lors de la modification du rendez-vous.");
     }
 
     // Resynchronise la semaine et les prochains RDV (utile si la date a changé de semaine)
@@ -678,13 +684,19 @@ function Admin() {
                 loadingWeek ? "opacity-60 pointer-events-none" : ""
               }`}
             >
-              {TIMES.map((time) => {
+              {[...new Set([
+                ...TIMES,
+                ...appointments
+                  .filter((item) => item.date === selectedDay.date && item.time)
+                  .map((item) => item.time.replace(":", "h")),
+              ])].sort().map((time) => {
                 const active = isAvailable(selectedDay.date, time);
                 const appointment = getAppointment(selectedDay.date, time);
+                const openingHour = TIMES.includes(time);
 
                 return (
-                  <div key={time}>
-                    {appointment ? (
+                  <div key={time} className="space-y-4">
+                    {appointment && (
                       <div className="bg-[#070709] text-white rounded-2xl p-6 md:p-7 shadow-xl border border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-6 transition-transform hover:scale-[1.005]">
                         <div className="flex flex-col sm:flex-row sm:items-center gap-6 flex-1">
                           <div className="bg-white/10 px-5 py-3 rounded-xl border border-white/10 text-center sm:text-left shrink-0">
@@ -718,7 +730,8 @@ function Admin() {
                           Modifier
                         </button>
                       </div>
-                    ) : (
+                    )}
+                    {openingHour && (
                       <button
                         onClick={() => {
                           if (active) {
