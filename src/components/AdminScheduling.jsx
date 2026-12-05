@@ -68,6 +68,63 @@ export function ManualAppointment({ date, times, initialTime, onClose, onCreated
   );
 }
 
+export function OpenRange({ date, onOpened }) {
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const startMinute = timeInMinutes(start);
+  const endMinute = timeInMinutes(end);
+  const valid = startMinute % 15 === 0 && endMinute % 15 === 0 && endMinute - startMinute >= 45;
+
+  function chooseDuration(minutes) {
+    const until = startMinute + minutes;
+    setEnd(String(Math.floor(until / 60)).padStart(2, "0") + ":" + String(until % 60).padStart(2, "0"));
+    setMessage("");
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!valid || saving) return;
+    setSaving(true);
+    setMessage("");
+    try {
+      const { error } = await supabase.rpc("open_booking_range", { p_day: date, p_start: start, p_end: end });
+      if (error) throw error;
+      onOpened();
+      setMessage("Plage ouverte. Consulte les créneaux libres dans « Gérer les créneaux en ligne ».");
+    } catch (error) {
+      setMessage(error.code === "22023" ? "Choisis une plage à venir d’au moins 45 min." : "Impossible d’ouvrir la plage. Réessaie.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="pro-open-range" onSubmit={submit}>
+      <div className="pro-time-grid">
+        <label>Début<input type="time" step="900" required value={start}
+          onChange={event => { setStart(event.target.value); setMessage(""); }} /></label>
+        <label>Fin<input type="time" step="900" required value={end}
+          onChange={event => { setEnd(event.target.value); setMessage(""); }} /></label>
+      </div>
+      <div className="pro-duration" aria-label="Durée de la plage">
+        {[[45, "45 min"], [90, "1 h 30"], [180, "3 h"]].map(([minutes, label]) => (
+          <button key={minutes} type="button" className="pro-button"
+            disabled={!start || startMinute % 15 !== 0 || startMinute + minutes >= 1440 || saving}
+            aria-pressed={valid && endMinute - startMinute === minutes}
+            onClick={() => chooseDuration(minutes)}>{label}</button>
+        ))}
+      </div>
+      {start && end && !valid && <p>Choisis des heures au quart d’heure, espacées d’au moins 45 min.</p>}
+      <button type="submit" className="pro-button pro-primary" disabled={!valid || saving}>
+        {saving ? "Ouverture…" : "Ouvrir la plage"}
+      </button>
+      {message && <p role="status">{message}</p>}
+    </form>
+  );
+}
+
 export function BlockRange({ date, appointments, onBlocked }) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");

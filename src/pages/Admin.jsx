@@ -1,5 +1,5 @@
 import PreviewDialog from "../components/PreviewDialog";
-import { BlockRange, ManualAppointment } from "../components/AdminScheduling";
+import { BlockRange, ManualAppointment, OpenRange } from "../components/AdminScheduling";
 import { APPOINTMENT_STATUSES, appointmentDuration, occupiesTime } from "../services/schedule";
 import BookingTimeSelect from "../components/BookingTimeSelect";
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
@@ -11,22 +11,12 @@ import { supabase } from "../services/supabase";
 // ---------------------------------------------------------------------------
 const DAYS_ORDER = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
 
-const OPENING_MINUTES = 45;
-
-function formatOpeningTime(minutes) {
-  const hours = String(Math.floor(minutes / 60)).padStart(2, "0");
-  return hours + "h" + String(minutes % 60).padStart(2, "0");
-}
 
 function formatDuration(minutes) {
   const hours = Math.floor(minutes / 60) + " h";
   return minutes % 60 ? hours + " " + String(minutes % 60).padStart(2, "0") : hours;
 }
 
-const OPENING_STARTS = new Map();
-for (let start = 9 * 60; start + OPENING_MINUTES <= 19 * 60; start += 15) {
-  OPENING_STARTS.set(formatOpeningTime(start), start);
-}
 
 // Seulement les colonnes réellement utilisées par la page
 const APPOINTMENT_COLUMNS = "id,name,phone,email,service,date,time,status,duration_minutes";
@@ -188,7 +178,6 @@ function Admin() {
   const [loadingWeek, setLoadingWeek] = useState(true);
 
   const [savingOpening, setSavingOpening] = useState(false);
-  const [openingTime, setOpeningTime] = useState("");
   const [openingRevision, setOpeningRevision] = useState(0);
   const [clientSlots, setClientSlots] = useState(null);
   const selectedDate = selectedDay?.date;
@@ -281,18 +270,17 @@ function Admin() {
   function changeWeek(value) {
     setCurrentDate((prev) => addDays(prev, value * 7));
     setSelectedDay({ date: formatDate(addDays(currentDate, value * 7)) });
-    setOpeningTime("");
   }
 
 
-  async function setOpening(date, time, open) {
+  async function closeOpening(date, time) {
     if (savingOpening) return;
     setSavingOpening(true);
     try {
       const { error } = await supabase.rpc("set_booking_opening", {
         p_day: date,
         p_time: time,
-        p_open: open,
+        p_open: false,
       });
       if (error) throw error;
       setOpeningRevision((revision) => revision + 1);
@@ -376,7 +364,7 @@ function Admin() {
   const upcoming = upcomingRaw.filter(item => (!item.status || item.status === "Confirmé") && toDateTime(item) >= new Date())
     .sort((a, b) => toDateTime(a) - toDateTime(b)).slice(0, 3);
   const today = formatDate(new Date());
-  const selectDay = day => { setSelectedDay(day); setOpeningTime(""); };
+  const selectDay = day => { setSelectedDay(day); };
   const dateLabel = date => new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" })
     .format(new Date(date + "T12:00:00"));
 
@@ -409,6 +397,14 @@ function Admin() {
               <button type="button" className="pro-button" aria-label="Semaine suivante" onClick={() => changeWeek(1)}>→</button>
             </div>
           </div>
+          <label className="pro-date-jump">Aller à une date
+            <input type="date" value={selectedDate} onChange={event => {
+              const date = event.target.value;
+              if (!date) return;
+              setCurrentDate(new Date(date + "T12:00:00"));
+              selectDay({ date });
+            }} />
+          </label>
           <div className="pro-days" aria-label="Jours de la semaine" aria-busy={loadingWeek}>
             {weekDays.map(day => {
               const count = appointments.filter(item => item.date?.split("T")[0] === day.date && occupiesTime(item)).length;
@@ -418,6 +414,12 @@ function Admin() {
             })}
           </div>
           <div className="pro-day-detail">
+            <section className="pro-availability">
+              <h2>Ouvrir des créneaux · {dateLabel(selectedDate)}</h2>
+              <p>Indique quand tu peux recevoir. Les rendez-vous restent sur des créneaux de 45 min.</p>
+              <OpenRange key={selectedDate} date={selectedDate}
+                onOpened={() => setOpeningRevision(revision => revision + 1)} />
+            </section>
             <div className="pro-week-head">
               <h2>Rendez-vous · {dateLabel(selectedDate)}</h2>
               <button type="button" className="pro-button pro-primary" disabled={availableTimes.length === 0}
@@ -432,16 +434,6 @@ function Admin() {
             ))}
             <details className="pro-slots">
               <summary>Gérer les créneaux en ligne {slotsForDay && !slotsForDay.error && "· " + visibleStarts.size + " ouverts"}</summary>
-              <div className="pro-inline pro-opening">
-                <label>Plage de 45 min
-                  <select value={openingTime} onChange={event => setOpeningTime(event.target.value)}>
-                    <option value="">Choisir une heure</option>
-                    {[...OPENING_STARTS].map(([time, start]) => <option key={time} value={time}>{time} – {formatOpeningTime(start + OPENING_MINUTES)}</option>)}
-                  </select>
-                </label>
-                <button type="button" className="pro-button pro-primary" disabled={!openingTime || savingOpening} onClick={() => setOpening(selectedDate, openingTime, true)}>Ouvrir</button>
-                <button type="button" className="pro-button" disabled={!openingTime || savingOpening} onClick={() => setOpening(selectedDate, openingTime, false)}>Fermer</button>
-              </div>
               <div className="pro-inline" aria-live="polite">
                 {!slotsForDay && <p>Chargement…</p>}
                 {slotsForDay?.error && <p>Impossible de charger les créneaux.</p>}
@@ -451,7 +443,7 @@ function Admin() {
                     <button className="pro-button" type="button" aria-label={"Réserver à " + time}
                       onClick={() => setManualBooking({ date: selectedDate, times: availableTimes, initialTime: time })}>{time}</button>
                     <button className="pro-button" type="button" disabled={savingOpening}
-                      aria-label={"Fermer le créneau de " + time} onClick={() => setOpening(selectedDate, time, false)}>×</button>
+                      aria-label={"Fermer le créneau de " + time} onClick={() => closeOpening(selectedDate, time)}>×</button>
                   </div>
                 ))}
               </div>
