@@ -18,6 +18,7 @@ button:not(:disabled) { cursor: pointer; }
 .studio-nav nav a { padding-block: 9px; border-bottom: 1px solid transparent; }
 .studio-nav nav a:hover,.studio-nav nav a[aria-current] { border-color: currentColor; }
 .studio-menu { display: none; }
+.studio-menu-scrim { display:none; }
 .studio-button {
   display: inline-flex; align-items: center; justify-content: space-between; gap: 22px;
   min-height: 48px; padding: 12px 20px; border-radius: 100px; background: var(--accent);
@@ -304,9 +305,18 @@ button:not(:disabled) { cursor: pointer; }
   .studio-nav { position:sticky; top:0; border-bottom:1px solid #e1e1e1; }
   .studio-nav-inner { min-height:66px; }
   .studio-menu,.nav-book { min-height:44px; }
-  .studio-nav nav.is-open { padding:8px 18px 16px; box-shadow:0 12px 20px #00000012; }
-  .studio-nav nav a { min-height:48px; display:flex; align-items:center; border-color:#dedede; }
-  .studio-nav nav a[aria-current] { font-weight:800; border-color:#191919; }
+  .studio-menu { display:inline-flex; align-items:center; justify-content:center; gap:7px; border:1px solid #d5d5d5; border-radius:100px; padding-inline:11px; }
+  .studio-menu[aria-expanded=true] { background:#e4e4e4; }
+  .studio-menu-icon { display:grid; gap:4px; width:15px; }
+  .studio-menu-icon i { height:2px; background:currentColor; border-radius:2px; }
+  .studio-menu[aria-expanded=true] .studio-menu-icon i:first-child { transform:translateY(3px) rotate(45deg); }
+  .studio-menu[aria-expanded=true] .studio-menu-icon i:last-child { transform:translateY(-3px) rotate(-45deg); }
+  .studio-menu-scrim { display:block; position:absolute; inset:100% 0 auto; height:100dvh; background:#0005; }
+  .studio-nav nav.is-open { inset-inline:12px; top:calc(100% + 7px); padding:7px; border:1px solid #ddd; border-radius:14px; box-shadow:0 12px 24px #0003; max-height:calc(100dvh - 83px); overflow:auto; }
+  .studio-nav nav a { min-height:52px; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 13px; border:0; border-radius:8px; font-size:15px; }
+  .studio-nav nav a::after { content:"↗"; color:#626262; }
+  .studio-nav nav a[aria-current] { font-weight:800; background:#e5e5e5; }
+  .pro-slots summary { min-height:44px; padding:9px 2px; }
   #coupes,#tarifs { scroll-margin-top:74px; }
   .vdo-hero-image { height:clamp(240px,69vw,380px); object-position:center 55%; }
   .vdo-hero-content { padding-block:19px 24px; }

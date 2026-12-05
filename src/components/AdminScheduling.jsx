@@ -77,9 +77,11 @@ export function OpenRange({ date, onOpened }) {
   const endMinute = timeInMinutes(end);
   const valid = startMinute % 15 === 0 && endMinute % 15 === 0 && endMinute - startMinute >= 45;
 
-  function chooseDuration(minutes) {
-    const until = startMinute + minutes;
-    setEnd(String(Math.floor(until / 60)).padStart(2, "0") + ":" + String(until % 60).padStart(2, "0"));
+  function chooseDuration(minutes, from = startMinute) {
+    const until = from + minutes;
+    setEnd(Number.isFinite(until) && until < 1440
+      ? String(Math.floor(until / 60)).padStart(2, "0") + ":" + String(until % 60).padStart(2, "0")
+      : "");
     setMessage("");
   }
 
@@ -104,10 +106,15 @@ export function OpenRange({ date, onOpened }) {
     <form className="pro-open-range" onSubmit={submit}>
       <div className="pro-time-grid">
         <label>Début<input type="time" step="900" required value={start}
-          onChange={event => { setStart(event.target.value); setMessage(""); }} /></label>
+          onChange={event => {
+            const value = event.target.value;
+            setStart(value);
+            chooseDuration(45, timeInMinutes(value));
+          }} /></label>
         <label>Fin<input type="time" step="900" required value={end}
           onChange={event => { setEnd(event.target.value); setMessage(""); }} /></label>
       </div>
+      {start && startMinute + 45 >= 1440 && <p>Choisis un début qui laisse 45 min avant minuit.</p>}
       <div className="pro-duration" aria-label="Durée de la plage">
         {[[45, "45 min"], [90, "1 h 30"], [180, "3 h"]].map(([minutes, label]) => (
           <button key={minutes} type="button" className="pro-button"
