@@ -161,11 +161,11 @@ function RescheduleModal({ appointment, onClose, onDone }) {
     const requestId = ++slotsRequestId.current;
 
     setNewDate(selectedDate);
+    setAvailableTimes([]);
     setSelectedTime("");
     setMessage("");
 
     if (!selectedDate) {
-      setAvailableTimes([]);
       setLoadingSlots(false);
       return;
     }
@@ -173,12 +173,10 @@ function RescheduleModal({ appointment, onClose, onDone }) {
     setLoadingSlots(true);
 
     try {
-      const { data: availData, error: availError } = await supabase
-        .from("availability")
-        .select("id,time")
-        .eq("date", selectedDate)
-        .eq("active", true)
-        .order("time", { ascending: true });
+      const { data: availData, error: availError } = await supabase.rpc("booking_slots", {
+        p_day: selectedDate,
+        p_appointment_id: appointment.id,
+      });
 
       // Réponse obsolète (autre date choisie entre-temps) : ignorée
       if (requestId !== slotsRequestId.current) return;
@@ -216,50 +214,26 @@ function RescheduleModal({ appointment, onClose, onDone }) {
     setMessage("");
 
     try {
-      const oldDate = appointment.date?.split("T")[0];
-      const oldTime = appointment.time;
-
-      const { error: updateError } = await supabase
+      const { data: updated, error: updateError } = await supabase
         .from("appointments")
         .update({
           date: newDate,
           time: selectedTime,
         })
-        .eq("id", appointment.id);
+        .eq("id", appointment.id)
+        .eq("date", appointment.date)
+        .eq("time", appointment.time)
+        .select("id")
+        .single();
 
-      if (updateError) throw updateError;
-
-      if (oldDate && oldTime) {
-        const { data: existingSlots } = await supabase
-          .from("availability")
-          .select("id")
-          .eq("date", oldDate)
-          .eq("time", oldTime);
-
-        if (existingSlots && existingSlots.length > 0) {
-          await supabase.from("availability").update({ active: true }).eq("id", existingSlots[0].id);
-
-          if (existingSlots.length > 1) {
-            const idsToDelete = existingSlots.slice(1).map((s) => s.id);
-            await supabase.from("availability").delete().in("id", idsToDelete);
-          }
-        } else {
-          await supabase
-            .from("availability")
-            .insert([{ date: oldDate, time: oldTime, active: true }]);
-        }
-      }
-
-      await supabase
-        .from("availability")
-        .update({ active: false })
-        .eq("date", newDate)
-        .eq("time", selectedTime);
+      if (updateError || !updated) throw updateError || new Error("Rendez-vous indisponible");
 
       onDone();
     } catch (err) {
       console.error(err);
-      setMessage("Une erreur est survenue lors du décalage.");
+      setMessage(["23P01", "23514"].includes(err?.code)
+        ? "Ce créneau est indisponible. Choisissez-en un autre."
+        : "Une erreur est survenue lors du décalage.");
       setRescheduling(false);
     }
   }

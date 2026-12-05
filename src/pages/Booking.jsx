@@ -98,12 +98,7 @@ function Booking() {
     setSelectedSlot(null)
 
     try {
-      const { data, error } = await supabase
-        .from("availability")
-        .select("id, date, time, active")
-        .eq("date", date)
-        .eq("active", true)
-        .order("time", { ascending: true })
+      const { data, error } = await supabase.rpc("booking_slots", { p_day: date })
 
       if (requestId !== slotsRequestId.current) return
 
@@ -150,22 +145,6 @@ function Booking() {
     const formattedPhone = formatPhoneNumber(form.phone)
 
     try {
-      // Réserve d'abord le créneau de façon atomique.
-      // Le filtre active=true empêche deux personnes de prendre le même créneau.
-      const { data: reservedSlot, error: reserveError } = await supabase
-        .from("availability")
-        .update({ active: false })
-        .eq("id", selectedSlot.id)
-        .eq("active", true)
-        .select("id")
-        .maybeSingle()
-
-      if (reserveError || !reservedSlot) {
-        setMessage("Ce créneau vient probablement d'être réservé. Choisissez-en un autre.")
-        await loadAvailability(selectedDate)
-        return
-      }
-
       const { error: appointmentError } = await supabase
         .from("appointments")
         .insert({
@@ -179,13 +158,9 @@ function Booking() {
         })
 
       if (appointmentError) {
-        // Si la création du RDV échoue, on rend le créneau disponible.
-        await supabase
-          .from("availability")
-          .update({ active: true })
-          .eq("id", selectedSlot.id)
-
-        setMessage("La réservation n'a pas pu être enregistrée. Réessayez.")
+        setMessage(["23P01", "23514"].includes(appointmentError.code)
+          ? "Ce créneau est indisponible. Choisissez-en un autre."
+          : "La réservation n’a pas pu être enregistrée. Réessayez.")
         await loadAvailability(selectedDate)
         return
       }
@@ -200,7 +175,7 @@ function Booking() {
       })
 
       setConfirmed(true)
-      setAvailability((prev) => prev.filter((slot) => slot.id !== selectedSlot.id))
+      await loadAvailability(selectedDate)
     } catch (error) {
       console.error("Erreur réservation :", error)
       setMessage("Une erreur inattendue est survenue. Réessayez.")
