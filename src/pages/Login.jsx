@@ -42,7 +42,7 @@ export default function Login() {
         <label>E-mail<input type="email" name="email" autoComplete="username" required /></label>
         <label>Mot de passe<input type="password" name="password" autoComplete="current-password" required /></label>
         {message && <p role="alert">{message}</p>}
-        <button type="submit" className="studio-button" disabled={loading}>{loading ? "Connexion…" : "Se connecter ↗"}</button>
+        <button type="submit" className="studio-button" disabled={loading}>{loading ? "Connexion…" : "Se connecter"}</button>
       </form>
     </main>
   );

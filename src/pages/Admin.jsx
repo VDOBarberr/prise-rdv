@@ -393,8 +393,8 @@ function Admin() {
           <div className="pro-week-head">
             <h2>{dateLabel(weekDays[0].date)} – {dateLabel(weekDays[6].date)}</h2>
             <div className="pro-inline">
-              <button type="button" className="pro-button" aria-label="Semaine précédente" onClick={() => changeWeek(-1)}>←</button>
-              <button type="button" className="pro-button" aria-label="Semaine suivante" onClick={() => changeWeek(1)}>→</button>
+              <button type="button" className="pro-button" aria-label="Semaine précédente" onClick={() => changeWeek(-1)}>Préc.</button>
+              <button type="button" className="pro-button" aria-label="Semaine suivante" onClick={() => changeWeek(1)}>Suiv.</button>
             </div>
           </div>
           <label className="pro-date-jump">Aller à une date
@@ -458,7 +458,7 @@ function Admin() {
           {upcoming.map(item => <button key={item.id} type="button" onClick={() => setEditingAppointment({ ...item })}>
             <span>{dateLabel(item.date.split("T")[0])} · {item.time}</span><strong>{item.name}</strong><small>{item.service}</small>
           </button>)}
-          <Link className="studio-text-link" to="/admin/rendez-vous">Tous les rendez-vous ↗</Link>
+          <Link className="studio-text-link" to="/admin/rendez-vous">Tous les rendez-vous</Link>
         </aside>
       </div>
       {editingAppointment && <EditModal key={editingAppointment.id} appointment={editingAppointment}

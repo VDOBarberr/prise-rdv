@@ -99,13 +99,13 @@ function MesRendezVous() {
       <div className="client-lead">
         <h1>Mes rendez-vous<span>.</span></h1>
         <p>Retrouve ta réservation avec le nom et le numéro utilisés à la réservation.</p>
-        <Link className="studio-text-link" to="/reservation">Prendre un rendez-vous ↗</Link>
+        <Link className="studio-text-link" to="/reservation">Prendre un rendez-vous</Link>
       </div>
       <div className="client-main">
         <form className="client-search" onSubmit={handleSubmit}>
           <label>Nom complet<input type="text" autoComplete="name" required value={name} onChange={event => setName(event.target.value)} /></label>
           <label>Téléphone<input type="tel" autoComplete="tel" required value={phone} onChange={event => setPhone(event.target.value)} /></label>
-          <button type="submit" className="studio-button" disabled={loading}>{loading ? "Recherche…" : "Rechercher ↗"}</button>
+          <button type="submit" className="studio-button" disabled={loading}>{loading ? "Recherche…" : "Rechercher"}</button>
           {message && <p role="status">{message}</p>}
         </form>
         {[["À venir", upcomingAppointments], ["Historique", pastAppointments]].map(([label, items]) => items.length > 0 && (

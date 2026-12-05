@@ -154,9 +154,9 @@ function ChiffreAffaires() {
     <main className="pro-view">
       <header className="pro-heading"><div><p>Suivi d’activité</p><h1>Chiffre d’affaires</h1></div>
         <div className="pro-inline">
-          <button type="button" className="pro-button" aria-label="Année précédente" onClick={() => setSelectedYear(year => year - 1)}>←</button>
+          <button type="button" className="pro-button" aria-label="Année précédente" onClick={() => setSelectedYear(year => year - 1)}>Préc.</button>
           <strong>{selectedYear}</strong>
-          <button type="button" className="pro-button" aria-label="Année suivante" onClick={() => setSelectedYear(year => year + 1)}>→</button>
+          <button type="button" className="pro-button" aria-label="Année suivante" onClick={() => setSelectedYear(year => year + 1)}>Suiv.</button>
         </div>
       </header>
       {loading ? <p role="status">Chargement…</p> : error ? <p role="alert">Impossible de charger les chiffres.</p> : (

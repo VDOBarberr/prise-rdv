@@ -43,7 +43,7 @@ export default function Navbar() {
           ))}
         </nav>
         <Link className="studio-button nav-book" to="/reservation" onClick={() => setOpenPath(null)}>
-          Réserver <span aria-hidden="true">↗</span>
+          Réserver
         </Link>
       </div>
     </header>

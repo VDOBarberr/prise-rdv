@@ -16,7 +16,7 @@ export function CutGallery() {
         <div className="vdo-cut-select" aria-label="Choisir une coupe">
           {photos.map(({ name }, index) => (
             <button key={name} type="button" aria-pressed={selected === index} onClick={() => setSelected(index)}>
-              {name}<span aria-hidden="true">{selected === index ? "↗" : "→"}</span>
+              {name}
             </button>
           ))}
         </div>
@@ -24,7 +24,7 @@ export function CutGallery() {
           <p>{photo.description}</p>
           <strong>15 €</strong>
         </div>
-        <Link className="studio-button studio-button-dark" to="/reservation">Prendre rendez-vous <span aria-hidden="true">↗</span></Link>
+        <Link className="studio-button studio-button-dark" to="/reservation">Prendre rendez-vous</Link>
       </div>
     </div>
   );
@@ -46,7 +46,7 @@ export default function Prestations() {
             <article key={service.name}>
               <div><h3>{service.name}</h3><p>{service.description}</p></div>
               <Link className="studio-button studio-button-dark" to={"/reservation?prestation=" + encodeURIComponent(service.name)}
-                aria-label={"Réserver " + service.name + " pour " + service.price}>{service.price.replace("€"," €")} <span aria-hidden="true">↗</span></Link>
+                aria-label={"Réserver " + service.name + " pour " + service.price}>{service.price.replace("€"," €")}</Link>
             </article>
           ))}
         </section>

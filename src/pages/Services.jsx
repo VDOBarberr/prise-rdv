@@ -179,10 +179,10 @@ function Services() {
                 {/* BOUTON FLÈCHE INTERACTIF */}
                 <a
                   href="/reservation"
-                  className="absolute top-6 right-6 w-12 h-12 rounded-full bg-white/90 backdrop-blur-md flex items-center justify-center text-black font-bold text-lg shadow-lg arrow-btn"
+                  className="absolute top-6 right-6 px-4 h-12 rounded-full bg-white/90 backdrop-blur-md flex items-center justify-center text-black font-bold text-sm shadow-lg arrow-btn"
                   aria-label={`Réserver ${item.title}`}
                 >
-                  ↗
+                  Réserver
                 </a>
 
                 {/* BADGE PRIX SUR L'IMAGE */}

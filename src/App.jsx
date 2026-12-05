@@ -26,7 +26,7 @@ function ProLayout() {
           <NavLink to="/admin/rendez-vous">Rendez-vous</NavLink>
           <NavLink to="/admin/chiffre-affaires">Chiffre d’affaires</NavLink>
         </nav>
-        <Link className="pro-back" to="/">↖ Voir le site</Link>
+        <Link className="pro-back" to="/">Voir le site</Link>
         <button type="button" className="pro-signout" onClick={async () => {
           const { error } = await supabase.auth.signOut();
           if (error) window.alert("Impossible de vous déconnecter. Réessayez.");
