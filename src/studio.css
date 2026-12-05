@@ -130,11 +130,11 @@ button:not(:disabled) { cursor: pointer; }
   .studio-nav nav { display: none; position: absolute; top: 100%; inset-inline: 0; padding: 12px 18px 20px; background: var(--paper); border-bottom: 1px solid var(--line); }
   .studio-nav nav.is-open { display: grid; gap: 0; }
   .nav-book { min-height: 39px; padding-inline: 12px; gap: 8px; }
-  .vdo-hero { min-height: clamp(580px, 77svh, 680px); }
-  .vdo-hero-image { width: 100%; object-position: center 44%; }
-  .vdo-hero::before { background: linear-gradient(0deg,#141414 0%,#141414d1 28%,#14141430 65%,transparent 100%); }
-  .vdo-hero-content { padding-block: 55px 35px; }
-  .vdo-hero h1 { font-size: clamp(80px, 22vw, 130px); margin-block: 22px; }
+  .vdo-hero { min-height: 0; }
+  .vdo-hero-image { position: static; z-index: auto; width: 100%; height: clamp(260px, 76vw, 440px); object-position: center 56%; }
+  .vdo-hero::before { display: none; }
+  .vdo-hero-content { padding-block: 24px 30px; }
+  .vdo-hero h1 { font-size: clamp(64px, 19vw, 116px); margin-block: 20px; }
   .vdo-hero-bottom { gap: 12px; }
   .vdo-down { display: none; }
   .vdo-cuts,.vdo-menu-grid,.vdo-book-grid { grid-template-columns: 1fr; }
@@ -252,6 +252,8 @@ button:not(:disabled) { cursor: pointer; }
   .pro-records li .pro-button { grid-column: 2; grid-row: 2; }
   .client-area { grid-template-columns: 1fr; }
   .service-grid { grid-template-columns: 1fr; }
+  .service-styles .vdo-cut-photo { aspect-ratio: 5 / 4; }
+  .vdo-cut-photo img[alt="Mid Fade"] { object-position: center 56%; }
 }
 
 
