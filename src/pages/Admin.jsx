@@ -8,10 +8,17 @@ import { supabase } from "../services/supabase";
 // ---------------------------------------------------------------------------
 const DAYS_ORDER = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
 
-const TIMES = [
-  "09h00", "10h00", "11h00", "12h00", "13h00",
-  "14h00", "15h00", "16h00", "17h00", "18h00",
-];
+const OPENING_MINUTES = 45;
+
+function formatOpeningTime(minutes) {
+  const hours = String(Math.floor(minutes / 60)).padStart(2, "0");
+  return hours + "h" + String(minutes % 60).padStart(2, "0");
+}
+
+const OPENING_STARTS = new Map();
+for (let start = 9 * 60; start + OPENING_MINUTES <= 19 * 60; start += OPENING_MINUTES) {
+  OPENING_STARTS.set(formatOpeningTime(start), start);
+}
 
 // Seulement les colonnes réellement utilisées par la page
 const APPOINTMENT_COLUMNS = "id,name,phone,email,service,date,time";
@@ -321,6 +328,7 @@ function Admin() {
   const [weekShift, setWeekShift] = useState(0); // déclenche l'animation à chaque changement de semaine
   const [loadingWeek, setLoadingWeek] = useState(true);
 
+  const [savingOpening, setSavingOpening] = useState(false);
   const weekRequestId = useRef(0);
 
   // JOURS DE LA SEMAINE + PLAGE À CHARGER
@@ -345,7 +353,7 @@ function Admin() {
       if (!silent) setLoadingWeek(true);
 
       const [availabilityRes, appointmentsRes] = await Promise.all([
-        supabase.from("availability").select("date,time,active").gte("date", rangeFrom).lt("date", rangeTo),
+        supabase.from("availability").select("date,time,active,opening_minutes").gte("date", rangeFrom).lt("date", rangeTo),
         supabase.from("appointments").select(APPOINTMENT_COLUMNS).gte("date", rangeFrom).lt("date", rangeTo),
       ]);
 
@@ -401,14 +409,19 @@ function Admin() {
   }
 
   // INDEXATION DES DONNÉES EN MÉMOIRE
-  const availabilityMap = useMemo(() => {
-    const map = new Map();
-    availability.forEach((item) => {
-      if (item.active && item.time) {
-        map.set(`${item.date}_${item.time.replace(":", "h")}`, item);
+  const openMinutesByDate = useMemo(() => {
+    const days = new Map();
+    for (const item of availability) {
+      if (!item.active || !item.time) continue;
+      const [hours, minutes] = item.time.split(/[h:]/).map(Number);
+      const start = hours * 60 + minutes;
+      const day = days.get(item.date) ?? new Set();
+      for (let minute = start; minute < start + item.opening_minutes; minute++) {
+        day.add(minute);
       }
-    });
-    return map;
+      days.set(item.date, day);
+    }
+    return days;
   }, [availability]);
 
   const appointmentsMap = useMemo(() => {
@@ -429,41 +442,24 @@ function Admin() {
     setWeekShift((prev) => prev + 1);
   }
 
-  const isAvailable = (date, time) => availabilityMap.has(`${date}_${time}`);
-  const getAppointment = (date, time) => appointmentsMap.get(`${date}_${time}`);
+  const getAppointment = (date, time) => appointmentsMap.get(date + "_" + time);
 
-  // AJOUT DISPONIBILITÉ
-  async function addAvailability(date, time) {
-    if (isAvailable(date, time)) return;
-
-    const [year, month, dayNum] = date.split("-").map(Number);
-    const localDate = new Date(year, month - 1, dayNum);
-    const day = localDate.toLocaleDateString("fr-FR", { weekday: "long" }).toLowerCase();
-
-    const newAvailability = { date, day, time, active: true };
-
-    setAvailability((prev) => [...prev, newAvailability]);
-
-    const { error, data } = await supabase.from("availability").insert(newAvailability).select();
-
-    if (error) {
-      console.error(error);
-      setAvailability((prev) => prev.filter((item) => !(item.date === date && item.time === time)));
-    } else if (data && data.length > 0) {
-      setAvailability((prev) => prev.map((item) => (item.date === date && item.time === time ? data[0] : item)));
-    }
-  }
-
-  // SUPPRIMER DISPONIBILITÉ
-  async function removeAvailability(date, time) {
-    setAvailability((prev) => prev.filter((item) => !(item.date === date && item.time === time)));
-
-    const { error } = await supabase
-      .from("availability").delete().eq("date", date).in("time", [time, time.replace("h", ":")]);
-
-    if (error) {
-      console.error(error);
+  async function setOpening(date, time, open) {
+    if (savingOpening) return;
+    setSavingOpening(true);
+    try {
+      const { error } = await supabase.rpc("set_booking_opening", {
+        p_day: date,
+        p_time: time,
+        p_open: open,
+      });
+      if (error) throw error;
       await loadWeek(true);
+    } catch (error) {
+      console.error("Erreur disponibilité :", error);
+      alert("Impossible de modifier l’ouverture du créneau.");
+    } finally {
+      setSavingOpening(false);
     }
   }
 
@@ -679,20 +675,27 @@ function Admin() {
                 Pendant le chargement de la semaine, les clics sont bloqués : sans cela on pourrait
                 "ouvrir" un créneau qui existe déjà et créer un doublon. */}
             <div
-              aria-busy={loadingWeek}
+              aria-busy={loadingWeek || savingOpening}
               className={`p-6 md:p-8 space-y-4 transition-opacity duration-200 ${
                 loadingWeek ? "opacity-60 pointer-events-none" : ""
               }`}
             >
               {[...new Set([
-                ...TIMES,
+                ...OPENING_STARTS.keys(),
                 ...appointments
                   .filter((item) => item.date === selectedDay.date && item.time)
                   .map((item) => item.time.replace(":", "h")),
               ])].sort().map((time) => {
-                const active = isAvailable(selectedDay.date, time);
                 const appointment = getAppointment(selectedDay.date, time);
-                const openingHour = TIMES.includes(time);
+                const start = OPENING_STARTS.get(time);
+                let openMinutes = 0;
+                if (start !== undefined) {
+                  const day = openMinutesByDate.get(selectedDay.date);
+                  for (let minute = start; minute < start + OPENING_MINUTES; minute++) {
+                    if (day?.has(minute)) openMinutes++;
+                  }
+                }
+                const active = openMinutes === OPENING_MINUTES;
 
                 return (
                   <div key={time} className="space-y-4">
@@ -731,49 +734,39 @@ function Admin() {
                         </button>
                       </div>
                     )}
-                    {openingHour && (
-                      <button
-                        onClick={() => {
-                          if (active) {
-                            removeAvailability(selectedDay.date, time);
-                          } else {
-                            addAvailability(selectedDay.date, time);
-                          }
-                        }}
-                        className={`w-full flex items-center justify-between p-5 rounded-2xl border transition-[background-color,border-color,box-shadow] duration-300 cursor-pointer text-left ${
-                          active
-                            ? "bg-white border-black/20 shadow-sm hover:border-black hover:shadow-md"
-                            : "bg-black/[0.02] border-dashed border-black/10 hover:border-black/30 hover:bg-white/60"
-                        }`}
-                      >
-                        <div className="flex items-center gap-6">
-                          <span className="font-serif text-xl font-bold w-16 text-[#070709]">{time}</span>
-                          <span className="w-px h-8 bg-black/10" />
-                          <div>
-                            <span className="text-[9px] uppercase tracking-[0.25em] text-gray-500 font-extrabold block">
-                              Statut du créneau
-                            </span>
-                            <span className={`text-sm font-bold ${active ? "text-black" : "text-gray-500"}`}>
-                              {active ? "Créneau ouvert au public" : "Créneau fermé"}
-                            </span>
-                          </div>
+                    {start !== undefined && (
+                      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-black/10 p-5">
+                        <div>
+                          <p className="font-serif text-xl font-bold text-[#070709]">
+                            {time} – {formatOpeningTime(start + OPENING_MINUTES)}
+                          </p>
+                          <p className="text-sm font-bold text-gray-600">
+                            {active ? "Ouvert" : openMinutes ? "Partiellement ouvert" : "Fermé"}
+                          </p>
                         </div>
-
-                        <div className="flex items-center gap-3">
-                          <span className="hidden sm:block text-[10px] uppercase tracking-[0.2em] font-extrabold text-gray-500">
-                            {active ? "Ouvert" : "Fermé"}
-                          </span>
-                          <div
-                            className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm transition-[background-color,color,box-shadow,transform] duration-300 ${
-                              active
-                                ? "bg-[#070709] text-white shadow-md scale-105"
-                                : "bg-gray-200 text-gray-500"
-                            }`}
-                          >
-                            {active ? "✓" : "+"}
-                          </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!active && (
+                            <button
+                              type="button"
+                              disabled={savingOpening || loadingWeek}
+                              onClick={() => setOpening(selectedDay.date, time, true)}
+                              className="rounded-xl bg-[#070709] px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+                            >
+                              Ouvrir
+                            </button>
+                          )}
+                          {openMinutes > 0 && (
+                            <button
+                              type="button"
+                              disabled={savingOpening || loadingWeek}
+                              onClick={() => setOpening(selectedDay.date, time, false)}
+                              className="rounded-xl border border-black/20 px-4 py-2 text-sm font-bold disabled:opacity-50"
+                            >
+                              Fermer
+                            </button>
+                          )}
                         </div>
-                      </button>
+                      </div>
                     )}
                   </div>
                 );
