@@ -16,7 +16,7 @@ function formatOpeningTime(minutes) {
 }
 
 const OPENING_STARTS = new Map();
-for (let start = 9 * 60; start + OPENING_MINUTES <= 19 * 60; start += OPENING_MINUTES) {
+for (let start = 9 * 60; start + OPENING_MINUTES <= 19 * 60; start += 15) {
   OPENING_STARTS.set(formatOpeningTime(start), start);
 }
 
@@ -320,7 +320,6 @@ function EditModal({ appointment, onSave, onDelete, onClose }) {
 // ---------------------------------------------------------------------------
 function Admin() {
   const [currentDate, setCurrentDate] = useState(() => new Date());
-  const [availability, setAvailability] = useState([]); // semaine affichée
   const [appointments, setAppointments] = useState([]); // semaine affichée
   const [upcomingRaw, setUpcomingRaw] = useState([]); // prochains rendez-vous (petite liste)
   const [editingAppointment, setEditingAppointment] = useState(null);
@@ -329,6 +328,10 @@ function Admin() {
   const [loadingWeek, setLoadingWeek] = useState(true);
 
   const [savingOpening, setSavingOpening] = useState(false);
+  const [openingTime, setOpeningTime] = useState("");
+  const [openingRevision, setOpeningRevision] = useState(0);
+  const [clientSlots, setClientSlots] = useState(null);
+  const selectedDate = selectedDay?.date;
   const weekRequestId = useRef(0);
 
   // JOURS DE LA SEMAINE + PLAGE À CHARGER
@@ -352,19 +355,12 @@ function Admin() {
       const requestId = ++weekRequestId.current;
       if (!silent) setLoadingWeek(true);
 
-      const [availabilityRes, appointmentsRes] = await Promise.all([
-        supabase.from("availability").select("date,time,active,opening_minutes").gte("date", rangeFrom).lt("date", rangeTo),
-        supabase.from("appointments").select(APPOINTMENT_COLUMNS).gte("date", rangeFrom).lt("date", rangeTo),
-      ]);
+      const { data, error } = await supabase.from("appointments").select(APPOINTMENT_COLUMNS)
+        .gte("date", rangeFrom).lt("date", rangeTo);
 
-      // Réponse obsolète (l'utilisateur a changé de semaine entre-temps) : on l'ignore
       if (requestId !== weekRequestId.current) return;
-
-      if (availabilityRes.error) console.error("Erreur availability:", availabilityRes.error);
-      if (appointmentsRes.error) console.error("Erreur appointments:", appointmentsRes.error);
-
-      setAvailability(availabilityRes.data || []);
-      setAppointments(appointmentsRes.data || []);
+      if (error) console.error("Erreur appointments:", error);
+      setAppointments(data || []);
       setLoadingWeek(false);
     },
     [rangeFrom, rangeTo]
@@ -409,20 +405,25 @@ function Admin() {
   }
 
   // INDEXATION DES DONNÉES EN MÉMOIRE
-  const openMinutesByDate = useMemo(() => {
-    const days = new Map();
-    for (const item of availability) {
-      if (!item.active || !item.time) continue;
-      const [hours, minutes] = item.time.split(/[h:]/).map(Number);
-      const start = hours * 60 + minutes;
-      const day = days.get(item.date) ?? new Set();
-      for (let minute = start; minute < start + item.opening_minutes; minute++) {
-        day.add(minute);
+  useEffect(() => {
+    if (!selectedDate) return;
+    let current = true;
+
+    async function loadClientSlots() {
+      const { data, error } = await supabase.rpc("booking_slots", { p_day: selectedDate });
+      if (current) {
+        setClientSlots({ date: selectedDate, revision: openingRevision, data: data ?? [], error });
       }
-      days.set(item.date, day);
     }
-    return days;
-  }, [availability]);
+
+    loadClientSlots();
+    return () => { current = false; };
+  }, [selectedDate, openingRevision, appointments]);
+
+  const slotsForDay = clientSlots?.date === selectedDate && clientSlots?.revision === openingRevision
+    ? clientSlots
+    : null;
+  const visibleStarts = new Set((slotsForDay?.data ?? []).map((slot) => slot.time));
 
   const appointmentsMap = useMemo(() => {
     const map = new Map();
@@ -454,7 +455,7 @@ function Admin() {
         p_open: open,
       });
       if (error) throw error;
-      await loadWeek(true);
+      setOpeningRevision((revision) => revision + 1);
     } catch (error) {
       console.error("Erreur disponibilité :", error);
       alert("Impossible de modifier l’ouverture du créneau.");
@@ -671,31 +672,58 @@ function Admin() {
               </div>
             </div>
 
-            {/* GRILLE DES CRÉNEAUX
-                Pendant le chargement de la semaine, les clics sont bloqués : sans cela on pourrait
-                "ouvrir" un créneau qui existe déjà et créer un doublon. */}
-            <div
-              aria-busy={loadingWeek || savingOpening}
-              className={`p-6 md:p-8 space-y-4 transition-opacity duration-200 ${
-                loadingWeek ? "opacity-60 pointer-events-none" : ""
-              }`}
-            >
+            <div className="p-6 md:p-8 space-y-4">
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="flex flex-col gap-1 text-sm font-bold">
+                  Plage de 45 minutes à modifier
+                  <select
+                    value={openingTime}
+                    onChange={(event) => setOpeningTime(event.target.value)}
+                    className={INPUT_CLASS}
+                  >
+                    <option value="">Choisir une heure de début</option>
+                    {[...OPENING_STARTS].map(([time, start]) => (
+                      <option key={time} value={time}>
+                        {time} – {formatOpeningTime(start + OPENING_MINUTES)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  disabled={!openingTime || savingOpening}
+                  onClick={() => setOpening(selectedDate, openingTime, true)}
+                  className="rounded-xl bg-[#070709] px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+                >
+                  Ouvrir
+                </button>
+                <button
+                  type="button"
+                  disabled={!openingTime || savingOpening}
+                  onClick={() => setOpening(selectedDate, openingTime, false)}
+                  className="rounded-xl border border-black/20 px-4 py-2 text-sm font-bold disabled:opacity-50"
+                >
+                  Fermer
+                </button>
+              </div>
+              <div aria-live="polite" aria-busy={!slotsForDay || loadingWeek || savingOpening}>
+                <h3 className="font-bold">Créneaux proposés aux clients</h3>
+                {slotsForDay?.error ? (
+                  <p className="text-sm text-red-700">Impossible de charger les créneaux.</p>
+                ) : slotsForDay && visibleStarts.size === 0 && (
+                  <p className="text-sm text-gray-600">Aucun créneau disponible à la réservation.</p>
+                )}
+              </div>
               {[...new Set([
-                ...OPENING_STARTS.keys(),
+                ...visibleStarts,
                 ...appointments
                   .filter((item) => item.date === selectedDay.date && item.time)
                   .map((item) => item.time.replace(":", "h")),
               ])].sort().map((time) => {
                 const appointment = getAppointment(selectedDay.date, time);
-                const start = OPENING_STARTS.get(time);
-                let openMinutes = 0;
-                if (start !== undefined) {
-                  const day = openMinutesByDate.get(selectedDay.date);
-                  for (let minute = start; minute < start + OPENING_MINUTES; minute++) {
-                    if (day?.has(minute)) openMinutes++;
-                  }
-                }
-                const active = openMinutes === OPENING_MINUTES;
+                const visible = visibleStarts.has(time);
+                const [hours, minutes] = time.split("h").map(Number);
+                const end = formatOpeningTime(hours * 60 + minutes + OPENING_MINUTES);
 
                 return (
                   <div key={time} className="space-y-4">
@@ -734,38 +762,17 @@ function Admin() {
                         </button>
                       </div>
                     )}
-                    {start !== undefined && (
+                    {visible && (
                       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-black/10 p-5">
-                        <div>
-                          <p className="font-serif text-xl font-bold text-[#070709]">
-                            {time} – {formatOpeningTime(start + OPENING_MINUTES)}
-                          </p>
-                          <p className="text-sm font-bold text-gray-600">
-                            {active ? "Ouvert" : openMinutes ? "Partiellement ouvert" : "Fermé"}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          {!active && (
-                            <button
-                              type="button"
-                              disabled={savingOpening || loadingWeek}
-                              onClick={() => setOpening(selectedDay.date, time, true)}
-                              className="rounded-xl bg-[#070709] px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
-                            >
-                              Ouvrir
-                            </button>
-                          )}
-                          {openMinutes > 0 && (
-                            <button
-                              type="button"
-                              disabled={savingOpening || loadingWeek}
-                              onClick={() => setOpening(selectedDay.date, time, false)}
-                              className="rounded-xl border border-black/20 px-4 py-2 text-sm font-bold disabled:opacity-50"
-                            >
-                              Fermer
-                            </button>
-                          )}
-                        </div>
+                        <p className="font-serif text-xl font-bold text-[#070709]">{time} – {end}</p>
+                        <button
+                          type="button"
+                          disabled={savingOpening}
+                          onClick={() => setOpening(selectedDate, time, false)}
+                          className="rounded-xl border border-black/20 px-4 py-2 text-sm font-bold disabled:opacity-50"
+                        >
+                          Fermer
+                        </button>
                       </div>
                     )}
                   </div>
