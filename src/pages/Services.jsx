@@ -1,4 +1,3 @@
-import React from "react";
 
 // Extraction du CSS hors du rendu React pour des performances optimales
 const STYLES = `

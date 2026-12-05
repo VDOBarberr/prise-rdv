@@ -1,6 +1,7 @@
+import PreviewDialog from "../components/PreviewDialog";
+import { APPOINTMENT_STATUSES } from "../services/schedule";
 import BookingTimeSelect from "../components/BookingTimeSelect";
-import React, { useEffect, useState, useMemo, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { supabase } from "../services/supabase";
 
 // ---------------------------------------------------------------------------
@@ -73,112 +74,6 @@ const INPUT_CLASS =
   "w-full bg-[#F8F8FA] border border-black/10 p-3.5 rounded-2xl text-xs font-semibold outline-none focus:border-black focus:bg-white transition-colors";
 
 // Fond : dégradés radiaux au lieu de gros flous (même ambiance, bien moins coûteux à peindre)
-const BACKGROUND = (
-  <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-    <div
-      className="absolute top-0 right-1/4 w-[600px] h-[600px] rounded-full"
-      style={{
-        background:
-          "radial-gradient(circle, rgba(233,213,255,0.32) 0%, rgba(191,219,254,0.16) 40%, transparent 70%)",
-      }}
-    />
-    <div
-      className="absolute bottom-1/3 left-10 w-[500px] h-[500px] rounded-full"
-      style={{
-        background:
-          "radial-gradient(circle, rgba(254,243,199,0.42) 0%, rgba(255,228,230,0.22) 40%, transparent 70%)",
-      }}
-    />
-    <div
-      className="absolute inset-0 opacity-[0.02]"
-      style={{ backgroundImage: "radial-gradient(#000000 1px, transparent 1px)", backgroundSize: "24px 24px" }}
-    />
-  </div>
-);
-
-// ---------------------------------------------------------------------------
-// Ligne du tableau : mémorisée, elle ne se re-rend que si SON rendez-vous change
-// ---------------------------------------------------------------------------
-const AppointmentRow = React.memo(function AppointmentRow({ item, isPast, onEdit }) {
-  return (
-    <tr
-      className={`group hover:bg-black/[0.02] transition-colors duration-200 ${
-        isPast ? "opacity-75 bg-gray-50/50" : ""
-      }`}
-    >
-      {/* NOM CLIENT */}
-      <td className="py-5 px-6">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-black/5 group-hover:bg-black group-hover:text-white transition-colors duration-300 flex items-center justify-center font-bold text-xs shrink-0">
-            {item.name ? item.name.charAt(0).toUpperCase() : "?"}
-          </div>
-          <div>
-            <p className="font-serif font-bold text-base text-[#070709] group-hover:translate-x-0.5 transition-transform">
-              {item.name}
-            </p>
-          </div>
-        </div>
-      </td>
-
-      {/* CONTACT */}
-      <td className="py-5 px-6 text-gray-600 space-y-1">
-        <div className="flex items-center gap-1.5 font-semibold text-gray-800">
-          <span className="text-[10px] text-gray-400">📞</span>
-          <span>{item.phone}</span>
-        </div>
-        <div className="flex items-center gap-1.5 text-[11px] text-gray-400 font-light">
-          <span>✉️</span>
-          <span>{item.email}</span>
-        </div>
-      </td>
-
-      {/* PRESTATION */}
-      <td className="py-5 px-6">
-        <span className="inline-block px-3.5 py-1.5 rounded-xl bg-black/5 group-hover:bg-black/10 text-[10px] font-black text-gray-800 uppercase tracking-wider transition-colors">
-          {item.service || "Non précisé"}
-        </span>
-      </td>
-
-      {/* DATE DU RDV */}
-      <td className="py-5 px-6">
-        <div className="inline-flex flex-col">
-          <span className="font-bold text-sm text-[#070709]">{item.date?.split("T")[0]}</span>
-          <span className="text-[10px] font-extrabold uppercase tracking-widest text-gray-400">
-            à {item.time}
-          </span>
-        </div>
-      </td>
-
-      {/* STATUT */}
-      <td className="py-5 px-6">
-        {isPast ? (
-          <span className="inline-block px-3 py-1 rounded-full bg-gray-200 text-gray-600 text-[9px] font-black uppercase tracking-wider">
-            Terminé
-          </span>
-        ) : (
-          <span className="inline-block px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-black uppercase tracking-wider">
-            À venir
-          </span>
-        )}
-      </td>
-
-      {/* ACTION / MODIFIER */}
-      <td className="py-5 px-6 text-right">
-        <button
-          type="button"
-          onClick={() => onEdit(item)}
-          className="px-4 py-2.5 rounded-xl bg-black/5 hover:bg-black hover:text-white border border-black/5 text-[10px] font-black uppercase tracking-wider transition-[background-color,color,transform] duration-300 shadow-xs active:scale-95 cursor-pointer"
-        >
-          Éditer
-        </button>
-      </td>
-    </tr>
-  );
-});
-
-// ---------------------------------------------------------------------------
-// Modale : brouillon local, donc chaque frappe ne re-rend plus toute la page
-// ---------------------------------------------------------------------------
 function EditModal({ appointment, saving, onSave, onDelete, onClose }) {
   const [draft, setDraft] = useState(appointment);
   const setField = (key, value) => setDraft((prev) => ({
@@ -188,7 +83,7 @@ function EditModal({ appointment, saving, onSave, onDelete, onClose }) {
   }));
 
   return (
-    <div className="fixed inset-0 z-[999] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 animate-fade-in">
+    <PreviewDialog label="Modifier le rendez-vous" onClose={onClose}>
       <div className="w-full max-w-lg rounded-[2.5rem] p-6 sm:p-10 shadow-2xl max-h-[90vh] overflow-y-auto bg-white border border-black/10 relative">
 
         {/* HEADER MODALE */}
@@ -277,7 +172,12 @@ function EditModal({ appointment, saving, onSave, onDelete, onClose }) {
             />
           </div>
 
-          {/* BOUTONS D'ACTION */}
+          <label className="block text-sm font-bold">
+            Statut
+            <select className={INPUT_CLASS} value={draft.status || "Confirmé"} onChange={event => setField("status", event.target.value)}>
+              {APPOINTMENT_STATUSES.map(status => <option key={status}>{status}</option>)}
+            </select>
+          </label>
           <div className="flex gap-3 pt-6">
             <button
               type="button"
@@ -309,7 +209,7 @@ function EditModal({ appointment, saving, onSave, onDelete, onClose }) {
         </div>
 
       </div>
-    </div>
+    </PreviewDialog>
   );
 }
 
@@ -355,7 +255,8 @@ function AllAppointments() {
   }, []);
 
   useEffect(() => {
-    fetchAppointments();
+    const timer = setTimeout(fetchAppointments, 0);
+    return () => clearTimeout(timer);
   }, [fetchAppointments]);
 
   // Dates, timestamps et textes de recherche calculés une seule fois par rendez-vous
@@ -382,10 +283,6 @@ function AllAppointments() {
     return compare ? list.sort(compare) : list;
   }, [rows, activeTab, debouncedQuery, sortBy, nowMs]);
 
-  // Retour à la première page quand le filtre, la recherche ou le tri change
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [activeTab, debouncedQuery, sortBy]);
 
   const visibleRows = useMemo(() => processedRows.slice(0, visibleCount), [processedRows, visibleCount]);
 
@@ -407,6 +304,7 @@ function AllAppointments() {
       service: draft.service,
       date: newDate,
       time: newTime,
+      status: draft.status || "Confirmé",
     };
 
     try {
@@ -461,208 +359,42 @@ function AllAppointments() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAFAFC] text-[#070709] font-sans p-4 sm:p-8 md:p-12 pb-32 relative selection:bg-black selection:text-white">
-
-      {BACKGROUND}
-
-      <div className="relative z-10 max-w-6xl mx-auto space-y-8">
-
-        {/* EN-TÊTE PRINCIPAL */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-black/5 pb-8">
-          <div>
-            <Link
-              to="/admin"
-              className="group inline-flex items-center gap-2 text-xs font-black uppercase tracking-widest text-gray-400 hover:text-black mb-4 transition-colors duration-300"
-            >
-              <span className="w-7 h-7 rounded-full bg-black/5 flex items-center justify-center group-hover:-translate-x-1 transition-transform">
-                ←
-              </span>
-              <span>Retour au planning</span>
-            </Link>
-
-            <h1 className="font-serif text-4xl sm:text-6xl font-black uppercase tracking-tight text-[#070709]">
-              Tous les <span className="italic font-light text-gray-400">Rendez-vous</span>
-            </h1>
+    <main className="pro-view">
+      <header className="pro-heading"><div><p>Gestion des clients</p><h1>Rendez-vous</h1></div></header>
+      <section className="pro-panel">
+        <div className="pro-toolbar">
+          <div className="pro-inline" aria-label="Période">
+            {[["upcoming", "À venir", upcomingCount], ["past", "Passés", pastCount]].map(([key, label, count]) => (
+              <button className="pro-button" aria-pressed={activeTab === key} key={key} type="button"
+                onClick={() => { setActiveTab(key); setVisibleCount(PAGE_SIZE); }}>{label} · {count}</button>
+            ))}
           </div>
-
-          {/* BADGES STATISTIQUES EN EN-TÊTE */}
-          <div className="flex items-center gap-3">
-            <div className="bg-white/80 px-5 py-3 rounded-2xl border border-black/10 shadow-sm flex items-center gap-3">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-              <div>
-                <span className="text-[9px] uppercase tracking-widest text-gray-400 font-extrabold block">
-                  À venir
-                </span>
-                <span className="text-sm font-black tracking-tight">{upcomingCount} RDV</span>
-              </div>
-            </div>
-
-            <div className="bg-black text-white px-5 py-3 rounded-2xl shadow-lg flex items-center gap-3">
-              <div>
-                <span className="text-[9px] uppercase tracking-widest text-gray-400 font-extrabold block">
-                  Passés
-                </span>
-                <span className="text-sm font-black tracking-tight">{pastCount} RDV</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ONGLETS "À VENIR" ET "PASSÉS" */}
-        <div className="flex items-center gap-3 border-b border-black/10 pb-4">
-          <button
-            onClick={() => setActiveTab("upcoming")}
-            className={`px-6 py-3 rounded-2xl text-xs font-black uppercase tracking-wider transition-[transform,background-color,color,box-shadow,border-color] duration-300 cursor-pointer ${
-              activeTab === "upcoming"
-                ? "bg-black text-white shadow-lg scale-[1.02]"
-                : "bg-white/80 text-gray-500 hover:text-black hover:bg-white border border-black/5"
-            }`}
-          >
-            📅 Rendez-vous à venir ({upcomingCount})
-          </button>
-
-          <button
-            onClick={() => setActiveTab("past")}
-            className={`px-6 py-3 rounded-2xl text-xs font-black uppercase tracking-wider transition-[transform,background-color,color,box-shadow,border-color] duration-300 cursor-pointer ${
-              activeTab === "past"
-                ? "bg-black text-white shadow-lg scale-[1.02]"
-                : "bg-white/80 text-gray-500 hover:text-black hover:bg-white border border-black/5"
-            }`}
-          >
-            📜 Historique / Passés ({pastCount})
-          </button>
-        </div>
-
-        {/* BARRE D'OUTILS ET DE RECHERCHE */}
-        <div className="bg-white/80 border border-black/10 p-3 sm:p-4 rounded-3xl shadow-xl shadow-black/[0.02] space-y-3 md:space-y-0 md:flex md:items-center md:gap-4">
-
-          {/* BARRE DE RECHERCHE */}
-          <div className="relative flex-1">
-            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">
-              🔍
-            </span>
-            <input
-              type="text"
-              placeholder="Rechercher par client, téléphone, prestation, date..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-[#F4F4F6] focus:bg-white border border-transparent focus:border-black/20 pl-11 pr-10 py-3.5 rounded-2xl text-xs sm:text-sm font-semibold outline-none transition-colors duration-300 placeholder:text-gray-400"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-black/10 hover:bg-black hover:text-white text-xs font-bold transition-colors flex items-center justify-center cursor-pointer"
-              >
-                ✕
-              </button>
-            )}
-          </div>
-
-          {/* MENU DÉROULANT DE TRI */}
-          <div className="flex items-center gap-2 bg-[#F4F4F6] border border-transparent hover:border-black/10 px-4 py-2 rounded-2xl transition-colors shrink-0">
-            <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Trier :</span>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="bg-transparent text-xs font-black uppercase tracking-wider text-[#070709] outline-none cursor-pointer py-1.5"
-            >
-              <option value="date-asc">📅 Date RDV : Proche → Éloigné</option>
-              <option value="date-desc">📅 Date RDV : Éloigné → Proche</option>
-              <option value="created-desc">⚡ Prise de RDV : Récent → Ancien</option>
-              <option value="created-asc">⚡ Prise de RDV : Ancien → Récent</option>
-              <option value="name-asc">🔤 Nom : A → Z</option>
-              <option value="name-desc">🔤 Nom : Z → A</option>
+          <label>Rechercher
+            <input type="search" placeholder="Nom, e-mail ou téléphone" value={searchQuery}
+              onChange={event => { setSearchQuery(event.target.value); setVisibleCount(PAGE_SIZE); }} />
+          </label>
+          <label>Trier par
+            <select value={sortBy} onChange={event => { setSortBy(event.target.value); setVisibleCount(PAGE_SIZE); }}>
+              <option value="date-asc">Date croissante</option><option value="date-desc">Date décroissante</option>
+              <option value="name-asc">Nom A–Z</option><option value="name-desc">Nom Z–A</option>
+              <option value="created-desc">Saisie récente</option><option value="created-asc">Saisie ancienne</option>
             </select>
-          </div>
+          </label>
         </div>
-
-        {/* LISTE DES RENDEZ-VOUS */}
-        {loading ? (
-          <div className="py-24 text-center space-y-4">
-            <div className="w-8 h-8 border-2 border-black border-t-transparent rounded-full animate-spin mx-auto" />
-            <p className="text-xs font-extrabold uppercase tracking-widest text-gray-400">
-              Chargement des données...
-            </p>
-          </div>
-        ) : processedRows.length === 0 ? (
-          <div className="bg-white/80 rounded-3xl p-16 text-center border border-black/10 shadow-sm space-y-4">
-            <div className="w-16 h-16 rounded-full bg-black/5 flex items-center justify-center mx-auto text-2xl">
-              📂
-            </div>
-            <p className="text-sm font-bold text-gray-600">
-              {searchQuery
-                ? "Aucun rendez-vous ne correspond à vos critères."
-                : activeTab === "upcoming"
-                ? "Aucun rendez-vous à venir pour le moment."
-                : "Aucun rendez-vous passé enregistré dans l'historique."}
-            </p>
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery("")}
-                className="text-xs font-black uppercase tracking-wider text-black underline hover:opacity-70 transition-opacity cursor-pointer"
-              >
-                Effacer la recherche
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="bg-white/90 rounded-3xl border border-black/10 shadow-2xl shadow-black/[0.03] overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-black/10 text-[9px] uppercase tracking-[0.25em] font-extrabold text-gray-400 bg-black/[0.01]">
-                    <th className="py-5 px-6">Client</th>
-                    <th className="py-5 px-6">Coordonnées</th>
-                    <th className="py-5 px-6">Prestation</th>
-                    <th className="py-5 px-6">RDV Prévu</th>
-                    <th className="py-5 px-6">Statut</th>
-                    <th className="py-5 px-6 text-right">Gestion</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-black/5 text-xs font-medium">
-                  {visibleRows.map((row) => (
-                    <AppointmentRow
-                      key={row.item.id}
-                      item={row.item}
-                      isPast={row.at < nowMs}
-                      onEdit={handleEdit}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {processedRows.length > visibleCount && (
-              <div className="border-t border-black/5 p-5 text-center space-y-3">
-                <p className="text-[10px] font-extrabold uppercase tracking-widest text-gray-400">
-                  {visibleRows.length} sur {processedRows.length} rendez-vous affichés
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
-                  className="px-6 py-3 rounded-2xl text-xs font-black uppercase tracking-wider bg-white/80 text-gray-500 hover:text-black hover:bg-white border border-black/5 transition-colors cursor-pointer"
-                >
-                  Afficher plus
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* MODALE DE MODIFICATION */}
-        {editingAppointment && (
-          <EditModal
-            key={editingAppointment.id}
-            appointment={editingAppointment}
-            saving={saving}
-            onSave={saveAppointment}
-            onDelete={deleteAppointment}
-            onClose={() => setEditingAppointment(null)}
-          />
-        )}
-
-      </div>
-    </div>
+        {loading ? <p role="status">Chargement…</p> : visibleRows.length === 0 && <p>Aucun rendez-vous trouvé.</p>}
+        <ul className="pro-records">
+          {visibleRows.map(({ item }) => <li key={item.id}>
+            <div><strong>{item.name}</strong><small>{item.service}</small></div>
+            <div><strong>{item.date?.split("T")[0]?.split("-").reverse().join("/")} · {item.time}</strong><small>{item.status || "Confirmé"}</small></div>
+            <div><small>{item.phone}</small><small>{item.email}</small></div>
+            <button type="button" className="pro-button" onClick={() => handleEdit(item)}>Modifier</button>
+          </li>)}
+        </ul>
+        {processedRows.length > visibleCount && <button className="pro-button" type="button" onClick={() => setVisibleCount(count => count + PAGE_SIZE)}>Afficher plus</button>}
+      </section>
+      {editingAppointment && <EditModal key={editingAppointment.id} appointment={editingAppointment} saving={saving}
+        onSave={saveAppointment} onDelete={deleteAppointment} onClose={() => setEditingAppointment(null)} />}
+    </main>
   );
 }
 

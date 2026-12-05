@@ -1,3 +1,5 @@
+import { Link, useSearchParams } from "react-router-dom"
+import { SERVICES } from "../services/menu"
 import { useRef, useState } from "react"
 import { supabase } from "../services/supabase"
 
@@ -32,39 +34,12 @@ function isSlotInPast(dateStr, timeStr) {
   return slotDate <= new Date()
 }
 
-const SERVICES = [
-  {
-    name: "Coupe",
-    price: "15€",
-    description: "Coupe sur-mesure & finition haute précision",
-  },
-  {
-    name: "Coupe + Taille Barbe",
-    price: "20€",
-    description: "Coupe sur-mesure & taille de barbe avec finitions haute précision.",
-  },
-  {
-    name: "Transformation",
-    price: "20€",
-    description: "Changement de style complet (+2 mois de repousse)",
-  },
-  {
-    name: "Coupe Refresh",
-    price: "10€",
-    description: "Tarif réservé aux cheveux avec une seule semaine de pousse.",
-  },
-  {
-    name: "Coupe + Barbe Refresh",
-    price: "15€",
-    description: "Tarif réservé aux cheveux avec une seule semaine de pousse.",
-  },
-]
-
 function Booking() {
+  const [params] = useSearchParams()
+  const initialService = SERVICES.find(service => service.name === params.get("prestation"))
   const [availability, setAvailability] = useState([])
   const [selectedDate, setSelectedDate] = useState("")
   const [selectedSlot, setSelectedSlot] = useState(null)
-  const [showServices, setShowServices] = useState(false)
 
   const [loadingSlots, setLoadingSlots] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -77,7 +52,7 @@ function Booking() {
     name: "",
     phone: "",
     email: "",
-    service: "",
+    service: initialService ? initialService.name + " (" + initialService.price + ")" : "",
   })
 
   // Numéro de la dernière requête : une réponse plus ancienne est ignorée
@@ -87,6 +62,7 @@ function Booking() {
   async function loadAvailability(date) {
     const requestId = ++slotsRequestId.current
 
+    setSelectedSlot(null)
     if (!date) {
       setAvailability([])
       setLoadingSlots(false)
@@ -95,7 +71,6 @@ function Booking() {
 
     setLoadingSlots(true)
     setMessage("")
-    setSelectedSlot(null)
 
     try {
       const { data, error } = await supabase.rpc("booking_slots", { p_day: date })
@@ -188,285 +163,98 @@ function Booking() {
     (slot) => !isSlotInPast(slot.date, slot.time)
   )
 
+
+  const dateLabel = selectedDate
+    ? new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(new Date(selectedDate + "T12:00:00"))
+    : ""
+
   return (
-    <div className="min-h-screen bg-white text-[#0A0A0A] font-sans pb-28 pt-10 px-4 sm:px-6 relative overflow-hidden selection:bg-black selection:text-white">
-      {/* Fond volontairement léger : aucun gros blur ni animation permanente. */}
-      <div className="fixed inset-0 pointer-events-none z-0">
-        <div className="absolute top-[-180px] left-1/2 -translate-x-1/2 w-[520px] h-[520px] rounded-full bg-black/[0.025]" />
-        <div className="absolute bottom-[-180px] right-[-80px] w-[400px] h-[400px] rounded-full bg-black/[0.018]" />
-        <div
-          className="absolute inset-0 opacity-[0.025]"
-          style={{
-            backgroundImage: "radial-gradient(#0A0A0A 1px, transparent 1px)",
-            backgroundSize: "32px 32px",
-          }}
-        />
-      </div>
-
-      <div className="relative z-10 max-w-3xl mx-auto">
-        <header className="text-center mb-12 sm:mb-16">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-black/10 bg-black/5 text-black text-[10px] tracking-[0.3em] uppercase font-black mb-5">
-            <span className="w-2 h-2 rounded-full bg-black" />
-            VDO Barber Experience
-          </div>
-
-          <h1 className="font-serif text-5xl sm:text-7xl font-black uppercase tracking-tight text-[#0A0A0A] mb-3">
-            RÉSERVATION <span className="italic font-light text-gray-400">CLUB</span>
-          </h1>
-
-          <p className="text-gray-500 text-xs sm:text-sm uppercase tracking-[0.25em] font-medium">
-            Prenez rendez-vous en quelques secondes
-          </p>
-        </header>
-
-        {confirmed && confirmationData ? (
-          <div className="bg-white border border-black/10 rounded-[2.5rem] p-8 sm:p-12 text-center shadow-[0_20px_50px_-15px_rgba(0,0,0,0.06)]">
-            <div className="w-20 h-20 rounded-full bg-[#0A0A0A] text-white flex items-center justify-center mx-auto mb-6 text-3xl font-black shadow-xl">
-              ✓
-            </div>
-
-            <span className="text-[10px] uppercase tracking-[0.35em] text-gray-500 font-black">
-              Confirmation Instantanée
-            </span>
-
-            <h2 className="font-serif text-3xl sm:text-5xl font-black text-[#0A0A0A] mt-1 mb-8">
-              Rendez-vous Validé !
-            </h2>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-left mb-8">
-              <div className="bg-gray-50 border border-black/5 rounded-2xl p-4">
-                <span className="text-[9px] uppercase tracking-widest text-gray-400 font-bold block mb-1">Nom</span>
-                <span className="text-lg font-bold text-[#0A0A0A]">{confirmationData.name}</span>
+    <main className="vdo-booking studio-wrap">
+      <header className="vdo-section-title">
+        <div><h1>Réserver<span>.</span></h1><p className="booking-intro">Choisis ta prestation, puis un créneau au studio.</p></div>
+        <Link className="studio-text-link" to="/mes-rendez-vous">Retrouver un rendez-vous ↗</Link>
+      </header>
+      {confirmed && confirmationData ? (
+        <section className="vdo-confirmation">
+          <h2>Réservation confirmée</h2>
+          <p>{confirmationData.name} · {confirmationData.service}</p>
+          <p>{dateLabel} à {confirmationData.time}</p>
+          <a className="studio-text-link" href="https://www.google.com/maps/search/?api=1&query=20%20Rue%20du%20Marteloir%2C%2080910%20Bouchoir"
+            target="_blank" rel="noopener noreferrer">20 rue du Marteloir, Bouchoir · Itinéraire ↗</a>
+          <Link className="studio-button studio-button-dark" to="/mes-rendez-vous">Mes rendez-vous ↗</Link>
+        </section>
+      ) : (
+        <form className="vdo-book-grid" onSubmit={createAppointment}>
+          <div className="vdo-book-fields">
+            <fieldset disabled={loading}>
+              <legend>Prestation</legend>
+              <div className="vdo-service-options">
+                {SERVICES.map(({ name, price }) => {
+                  const value = name + " (" + price + ")"
+                  return (
+                    <label key={name}>
+                      <input type="radio" name="service" value={value} required checked={form.service === value}
+                        onChange={() => setForm(previous => ({ ...previous, service: value }))} />
+                      <span>{name}</span><strong>{price.replace("€", " €")}</strong>
+                    </label>
+                  )
+                })}
               </div>
-
-              <div className="bg-gray-50 border border-black/5 rounded-2xl p-4">
-                <span className="text-[9px] uppercase tracking-widest text-gray-400 font-bold block mb-1">Prestation</span>
-                <span className="text-lg font-bold text-[#0A0A0A]">{confirmationData.service}</span>
-              </div>
-
-              <div className="bg-gray-50 border border-black/5 rounded-2xl p-4">
-                <span className="text-[9px] uppercase tracking-widest text-gray-400 font-bold block mb-1">Date</span>
-                <span className="text-lg font-bold text-[#0A0A0A]">{confirmationData.date}</span>
-              </div>
-
-              <div className="bg-gray-50 border border-black/5 rounded-2xl p-4">
-                <span className="text-[9px] uppercase tracking-widest text-gray-400 font-bold block mb-1">Horaire</span>
-                <span className="text-lg font-bold text-[#0A0A0A]">{confirmationData.time}</span>
-              </div>
-            </div>
-
-            <div className="bg-gray-50 border border-black/5 rounded-2xl p-5 mb-6 text-left">
-              <span className="text-[9px] uppercase tracking-widest text-gray-400 font-bold block mb-2">Adresse du rendez-vous</span>
-              <p className="text-base font-bold text-[#0A0A0A]">20 Rue du Marteloir</p>
-              <p className="text-sm text-gray-600 mb-4">80910 Bouchoir</p>
-              <a
-                href="https://www.google.com/maps/search/?api=1&query=20%20Rue%20du%20Marteloir%2C%2080910%20Bouchoir"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center bg-[#0A0A0A] text-white font-bold text-xs uppercase tracking-wider px-5 py-3 rounded-xl hover:bg-gray-800 transition-colors"
-              >
-                Ouvrir l’itinéraire
-              </a>
-            </div>
-
-            <p className="text-xs text-gray-500 uppercase tracking-widest font-bold">
-              À très vite !
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-8">
-            <section className="bg-white border border-black/10 rounded-[2.5rem] p-7 sm:p-9 shadow-[0_20px_50px_-15px_rgba(0,0,0,0.05)]">
-              <div className="flex items-center gap-4 mb-6">
-                <div className="w-9 h-9 rounded-2xl bg-black text-white font-black text-sm flex items-center justify-center shrink-0 shadow-md">
-                  01
-                </div>
-                <div>
-                  <h2 className="text-xl sm:text-2xl font-bold text-[#0A0A0A]">Sélectionnez une date</h2>
-                  <p className="text-xs text-gray-500">Consultez les disponibilités en temps réel</p>
-                </div>
-              </div>
-
-              <input
-                type="date"
-                min={getTodayDate()}
-                value={selectedDate}
-                onChange={(e) => {
-                  const date = e.target.value
+            </fieldset>
+            <fieldset disabled={loading}>
+              <legend>Date et heure</legend>
+              <label className="vdo-date-label">Date
+                <input type="date" min={getTodayDate()} required value={selectedDate} onChange={(event) => {
+                  const date = event.target.value
                   setSelectedDate(date)
                   setMessage("")
                   loadAvailability(date)
-                }}
-                className="w-full bg-gray-50 border border-black/10 rounded-2xl p-4 text-[#0A0A0A] font-semibold text-base outline-none focus:border-black focus:bg-white transition-colors cursor-pointer shadow-sm"
-              />
-            </section>
-
-            {selectedDate && (
-              <section className="bg-white border border-black/10 rounded-[2.5rem] p-7 sm:p-9 shadow-[0_20px_50px_-15px_rgba(0,0,0,0.05)]">
-                <div className="flex items-center gap-4 mb-6">
-                  <div className="w-9 h-9 rounded-2xl bg-black text-white font-black text-sm flex items-center justify-center shrink-0 shadow-md">
-                    02
-                  </div>
-                  <div>
-                    <h2 className="text-xl sm:text-2xl font-bold text-[#0A0A0A]">Choisissez votre créneau</h2>
-                    <p className="text-xs text-gray-500">Heures disponibles le {selectedDate}</p>
-                  </div>
+                }} />
+              </label>
+              {loadingSlots && <p role="status">Chargement des créneaux…</p>}
+              {!loadingSlots && selectedDate && availableSlots.length === 0 && <p>Aucun créneau disponible à cette date.</p>}
+              {!loadingSlots && availableSlots.length > 0 && (
+                <div className="vdo-slot-options" aria-label="Horaires disponibles">
+                  {availableSlots.map(slot => (
+                    <button type="button" key={slot.id} aria-pressed={selectedSlot?.id === slot.id} onClick={() => {
+                      setSelectedSlot(slot)
+                      setMessage("")
+                    }}>{slot.time}</button>
+                  ))}
                 </div>
-
-                {loadingSlots ? (
-                  <div className="text-center text-gray-500 py-6 text-sm font-medium">
-                    Chargement des créneaux...
-                  </div>
-                ) : availableSlots.length > 0 ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {availableSlots.map((slot) => {
-                      const isSelected = selectedSlot?.id === slot.id
-
-                      return (
-                        <button
-                          key={slot.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedSlot(slot)
-                            setMessage("")
-                          }}
-                          className={`p-4 rounded-2xl font-bold text-base border relative overflow-hidden transition-colors ${
-                            isSelected
-                              ? "bg-[#0A0A0A] text-white border-black shadow-xl"
-                              : "bg-gray-50 text-[#0A0A0A] border-black/10 hover:border-black/30 hover:bg-white"
-                          }`}
-                        >
-                          {slot.time}
-                        </button>
-                      )
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-center text-gray-500 py-6 text-sm font-medium">
-                    Aucun créneau disponible pour cette date.
-                  </p>
-                )}
-              </section>
-            )}
-
-            {selectedSlot && (
-              <section className="bg-white border border-black/10 rounded-[2.5rem] p-7 sm:p-9 shadow-[0_20px_50px_-15px_rgba(0,0,0,0.05)]">
-                <div className="flex items-center gap-4 mb-6">
-                  <div className="w-9 h-9 rounded-2xl bg-black text-white font-black text-sm flex items-center justify-center shrink-0 shadow-md">
-                    03
-                  </div>
-                  <div>
-                    <h2 className="text-xl sm:text-2xl font-bold text-[#0A0A0A]">Finalisez votre réservation</h2>
-                    <p className="text-xs text-gray-500">Informations & choix du service</p>
-                  </div>
-                </div>
-
-                <form onSubmit={createAppointment} className="space-y-4">
-                  <div>
-                    <label className="block text-[10px] uppercase tracking-widest text-gray-500 font-extrabold mb-2">
-                      Nom complet
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Jean Dupont"
-                      value={form.name}
-                      onChange={(e) => setForm({ ...form, name: e.target.value })}
-                      className="w-full bg-gray-50 border border-black/10 rounded-2xl p-4 text-[#0A0A0A] placeholder-gray-400 outline-none focus:border-black focus:bg-white transition-colors shadow-sm"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-[10px] uppercase tracking-widest text-gray-500 font-extrabold mb-2">
-                        Téléphone
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        placeholder="06 12 34 56 78"
-                        value={form.phone}
-                        onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                        className="w-full bg-gray-50 border border-black/10 rounded-2xl p-4 text-[#0A0A0A] placeholder-gray-400 outline-none focus:border-black focus:bg-white transition-colors shadow-sm"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] uppercase tracking-widest text-gray-500 font-extrabold mb-2">
-                        Email
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        placeholder="jean@example.com"
-                        value={form.email}
-                        onChange={(e) => setForm({ ...form, email: e.target.value })}
-                        className="w-full bg-gray-50 border border-black/10 rounded-2xl p-4 text-[#0A0A0A] placeholder-gray-400 outline-none focus:border-black focus:bg-white transition-colors shadow-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="relative pt-2">
-                    <label className="block text-[10px] uppercase tracking-widest text-gray-500 font-extrabold mb-2">
-                      Service souhaité
-                    </label>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowServices((value) => !value)}
-                      className="w-full bg-gray-50 border border-black/10 p-4 rounded-2xl text-left flex justify-between items-center text-[#0A0A0A] font-bold text-sm hover:border-black transition-colors shadow-sm"
-                    >
-                      <span>{form.service || "Sélectionnez une prestation"}</span>
-                      <span className={showServices ? "rotate-180" : ""}>▼</span>
-                    </button>
-
-                    {showServices && (
-                      <div className="mt-3 bg-[#0A0A0A] text-white rounded-2xl overflow-hidden shadow-2xl border border-black">
-                        {SERVICES.map((service) => (
-                          <button
-                            key={service.name}
-                            type="button"
-                            onClick={() => {
-                              setForm((prev) => ({
-                                ...prev,
-                                service: `${service.name} (${service.price})`,
-                              }))
-                              setShowServices(false)
-                            }}
-                            className="w-full p-4 text-left border-b border-white/10 last:border-none hover:bg-white hover:text-black transition-colors flex justify-between items-center group"
-                          >
-                            <div>
-                              <p className="font-bold text-sm">{service.name}</p>
-                              <p className="text-xs text-gray-400 group-hover:text-gray-600">
-                                {service.description}
-                              </p>
-                            </div>
-                            <span className="font-black text-base">{service.price}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {message && (
-                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs font-bold text-center">
-                      {message}
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full bg-[#0A0A0A] text-white font-black py-5 rounded-2xl uppercase tracking-[0.25em] text-xs mt-4 disabled:opacity-50 shadow-xl active:scale-[0.99] transition-transform"
-                  >
-                    {loading ? "Validation..." : "Confirmer le rendez-vous"}
-                  </button>
-                </form>
-              </section>
-            )}
+              )}
+            </fieldset>
+            <fieldset disabled={loading}>
+              <legend>Coordonnées</legend>
+              <div className="vdo-contact-fields">
+                {[
+                  ["name", "Nom complet", "text", "name"],
+                  ["email", "E-mail", "email", "email"],
+                  ["phone", "Téléphone", "tel", "tel"],
+                ].map(([key, label, type, autocomplete]) => (
+                  <label key={key}>{label}
+                    <input type={type} autoComplete={autocomplete} required value={form[key]}
+                      onChange={event => setForm(previous => ({ ...previous, [key]: event.target.value }))} />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
           </div>
-        )}
-      </div>
-    </div>
+          <aside className="vdo-summary">
+            <h2>Votre rendez-vous</h2><p>VDO Barber · Bouchoir</p>
+            <dl>
+              <div><dt>Prestation</dt><dd>{form.service || "À choisir"}</dd></div>
+              <div><dt>Date</dt><dd>{dateLabel || "À choisir"}</dd></div>
+              <div><dt>Horaire</dt><dd>{selectedSlot?.time || "À choisir"}</dd></div>
+            </dl>
+            {message && <p className="vdo-book-message" role="alert">{message}</p>}
+            <button type="submit" className="studio-button" disabled={loading}>
+              {loading ? "Validation…" : "Confirmer le rendez-vous"} <span aria-hidden="true">↗</span>
+            </button>
+          </aside>
+        </form>
+      )}
+    </main>
   )
 }
 

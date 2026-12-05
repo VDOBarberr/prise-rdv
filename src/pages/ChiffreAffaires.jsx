@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useRef } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState, useRef } from "react";
+import { occupiesTime } from "../services/schedule";
 import { supabase } from "../services/supabase";
 
 // 🏷️ TARIFAIRE DE TES PRESTATIONS
@@ -29,8 +29,6 @@ const MONTHS = [
 // Prix écrit dans le nom du service par la page de réservation, ex. "Coupe + Taille Barbe (20€)"
 const PRICE_IN_SERVICE = /\((\d+(?:[.,]\d+)?)\s*€\s*\)/;
 
-const numberFormat = new Intl.NumberFormat("fr-FR");
-const formatEuros = (value) => `${numberFormat.format(value)} €`;
 
 function getPrice(item) {
   // 1. Colonne de prix explicite, si elle existe
@@ -64,17 +62,23 @@ function getPrice(item) {
 function computeStats(appointments) {
   const monthlyTotals = Array(12).fill(0);
   const monthlyCounts = Array(12).fill(0);
+  const monthlyRealized = Array(12).fill(0);
   let yearSum = 0;
+  let yearRealized = 0;
 
   for (const item of appointments) {
-    if (item.status === "Annulé" || !item.date) continue;
+    if (!occupiesTime(item) || !item.date) continue;
 
-    const monthIndex = new Date(item.date).getMonth();
+    const monthIndex = Number(item.date.slice(5, 7)) - 1;
     const price = getPrice(item);
 
     monthlyTotals[monthIndex] += price;
     monthlyCounts[monthIndex] += 1;
     yearSum += price;
+    if (item.status === "Effectué") {
+      monthlyRealized[monthIndex] += price;
+      yearRealized += price;
+    }
   }
 
   return {
@@ -82,14 +86,16 @@ function computeStats(appointments) {
       month,
       total: monthlyTotals[index],
       count: monthlyCounts[index],
+      realized: monthlyRealized[index],
     })),
     total: yearSum,
+    realized: yearRealized,
   };
 }
 
 function ChiffreAffaires() {
   const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
-  const [stats, setStats] = useState({ months: [], total: 0 });
+  const [stats, setStats] = useState({ months: [], total: 0, realized: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -141,83 +147,35 @@ function ChiffreAffaires() {
     };
   }, [selectedYear]);
 
+  const currency = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 2 });
+  const maximum = Math.max(1, ...stats.months.map(item => item.total));
+  const totalCount = stats.months.reduce((sum, item) => sum + item.count, 0);
   return (
-    <div className="min-h-screen bg-[#F8F9FA] text-[#070709] p-6 md:p-12 font-sans select-none">
-      <div className="max-w-6xl mx-auto space-y-8">
-
-        {/* HEADER */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <Link
-              to="/admin"
-              className="text-xs font-black uppercase tracking-widest text-gray-500 hover:text-black transition-colors mb-2 inline-block"
-            >
-              ← Retour au planning
-            </Link>
-            <h1 className="text-4xl md:text-5xl font-black uppercase tracking-tight">
-              Chiffre d'Affaires
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-3 bg-white p-2 rounded-full border border-black/10 shadow-sm">
-            <button
-              onClick={() => setSelectedYear((y) => y - 1)}
-              className="w-10 h-10 rounded-full bg-black text-white font-bold hover:bg-gray-800 transition-colors"
-            >
-              ←
-            </button>
-            <span className="font-bold text-sm px-4">{selectedYear}</span>
-            <button
-              onClick={() => setSelectedYear((y) => y + 1)}
-              className="w-10 h-10 rounded-full bg-black text-white font-bold hover:bg-gray-800 transition-colors"
-            >
-              →
-            </button>
-          </div>
+    <main className="pro-view">
+      <header className="pro-heading"><div><p>Suivi d’activité</p><h1>Chiffre d’affaires</h1></div>
+        <div className="pro-inline">
+          <button type="button" className="pro-button" aria-label="Année précédente" onClick={() => setSelectedYear(year => year - 1)}>←</button>
+          <strong>{selectedYear}</strong>
+          <button type="button" className="pro-button" aria-label="Année suivante" onClick={() => setSelectedYear(year => year + 1)}>→</button>
         </div>
-
-        {/* TOTAL ANNUEL */}
-        <div className="bg-[#070709] text-white p-8 md:p-10 rounded-[2.5rem] shadow-xl">
-          <span className="text-[10px] uppercase tracking-[0.35em] text-gray-400 font-extrabold block mb-2">
-            Total annuel ({selectedYear})
-          </span>
-          <div className="text-5xl md:text-6xl font-black">
-            {loading || error ? "..." : formatEuros(stats.total)}
+      </header>
+      {loading ? <p role="status">Chargement…</p> : error ? <p role="alert">Impossible de charger les chiffres.</p> : (
+        <>
+          <div className="pro-metrics">
+            <div><span>Chiffre réalisé</span><strong>{currency.format(stats.realized)}</strong></div>
+            <div><span>Chiffre prévu (réalisé inclus)</span><strong>{currency.format(stats.total)}</strong></div>
+            <div><span>Rendez-vous comptabilisés</span><strong>{totalCount}</strong></div>
           </div>
-        </div>
-
-        {/* DETAILS MENSUELS */}
-        <div className="bg-white/80 rounded-[2.5rem] p-8 border border-black/10 shadow-sm">
-          <h2 className="text-2xl font-bold mb-6">Détail par mois</h2>
-
-          {loading ? (
-            <p className="text-gray-500 text-sm italic">Chargement des données...</p>
-          ) : error ? (
-            <p className="text-red-600 text-sm font-bold">
-              Impossible de charger les données de {selectedYear}. Réessayez.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {stats.months.map((stat) => (
-                <div
-                  key={stat.month}
-                  className="p-5 rounded-2xl bg-[#FAFAF8] border border-black/5 flex items-center justify-between"
-                >
-                  <div>
-                    <h3 className="font-bold text-base">{stat.month}</h3>
-                    <p className="text-xs text-gray-500">{stat.count} prestations enregistrées</p>
-                  </div>
-                  <div className="text-right">
-                    <span className="font-black text-lg text-[#070709]">{formatEuros(stat.total)}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-      </div>
-    </div>
+          <section className="pro-panel pro-months">
+            <h2>Par mois</h2>
+            {stats.months.map(item => <div key={item.month}>
+              <span>{item.month}</span><meter aria-label={item.month} min="0" max={maximum} value={item.total} />
+              <span className="pro-month-values"><strong>{currency.format(item.realized)}</strong> réalisés<br />{currency.format(item.total)} prévus</span>
+            </div>)}
+          </section>
+        </>
+      )}
+    </main>
   );
 }
 

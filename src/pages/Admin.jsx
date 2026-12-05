@@ -1,5 +1,8 @@
+import PreviewDialog from "../components/PreviewDialog";
+import { BlockRange, ManualAppointment } from "../components/AdminScheduling";
+import { APPOINTMENT_STATUSES, appointmentDuration, occupiesTime } from "../services/schedule";
 import BookingTimeSelect from "../components/BookingTimeSelect";
-import React, { useEffect, useState, useMemo, useCallback, useRef } from "react";
+import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "../services/supabase";
 
@@ -15,13 +18,18 @@ function formatOpeningTime(minutes) {
   return hours + "h" + String(minutes % 60).padStart(2, "0");
 }
 
+function formatDuration(minutes) {
+  const hours = Math.floor(minutes / 60) + " h";
+  return minutes % 60 ? hours + " " + String(minutes % 60).padStart(2, "0") : hours;
+}
+
 const OPENING_STARTS = new Map();
 for (let start = 9 * 60; start + OPENING_MINUTES <= 19 * 60; start += 15) {
   OPENING_STARTS.set(formatOpeningTime(start), start);
 }
 
 // Seulement les colonnes réellement utilisées par la page
-const APPOINTMENT_COLUMNS = "id,name,phone,email,service,date,time";
+const APPOINTMENT_COLUMNS = "id,name,phone,email,service,date,time,status,duration_minutes";
 
 const EDIT_FIELDS = [
   { key: "name", label: "Nom", type: "text" },
@@ -59,160 +67,6 @@ function toDateTime(item) {
 // - plus de backdrop-filter sur chaque carte, plus de halo flouté animé
 // - plus de "transition: all"
 // - animations coupées si l'utilisateur demande moins de mouvement
-const STYLES = `
-  @keyframes subtlePulse {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.1); }
-  }
-
-  @keyframes lightSweep {
-    0% { transform: translateX(-150%) skewX(-25deg); }
-    100% { transform: translateX(250%) skewX(-25deg); }
-  }
-
-  @keyframes weekIn {
-    from { opacity: 0; transform: translateY(12px) scale(0.98); }
-    to { opacity: 1; transform: none; }
-  }
-
-  .anim-pulse { animation: subtlePulse 25s ease-in-out infinite; }
-
-  .halo {
-    background: radial-gradient(circle, rgba(0,0,0,0.045) 0%, rgba(0,0,0,0.018) 35%, transparent 70%);
-  }
-
-  .week-grid { animation: weekIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) both; }
-
-  .card-dash {
-    background: rgba(255, 255, 255, 0.85);
-    border: 1px solid rgba(0, 0, 0, 0.08);
-    transition: background-color 0.35s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  .card-dash:hover {
-    border-color: rgba(0, 0, 0, 0.18);
-    box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.08);
-  }
-
-  .btn-badass {
-    position: relative;
-    overflow: hidden;
-    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.35s ease, border-color 0.35s ease, color 0.35s ease;
-    user-select: none;
-  }
-
-  .btn-badass::before {
-    content: '';
-    position: absolute;
-    top: -50%;
-    left: -50%;
-    width: 50%;
-    height: 200%;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
-    transform: translateX(-150%) skewX(-25deg);
-  }
-
-  .btn-badass:hover::before {
-    animation: lightSweep 0.85s ease-in-out infinite;
-  }
-
-  .btn-badass:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 15px 30px -10px rgba(7, 7, 9, 0.3);
-  }
-
-  .btn-badass:active {
-    transform: translateY(1px) scale(0.96) !important;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .anim-pulse, .week-grid, .btn-badass:hover::before { animation: none; }
-  }
-`;
-
-// Arrière-plan statique : élément créé une seule fois, React ne le recompare jamais
-const BACKGROUND = (
-  <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-    <div className="halo absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] rounded-full anim-pulse" />
-    <div
-      className="absolute inset-0 opacity-[0.04]"
-      style={{ backgroundImage: "radial-gradient(#000000 1px, transparent 1px)", backgroundSize: "32px 32px" }}
-    />
-  </div>
-);
-
-// ---------------------------------------------------------------------------
-// Prochains rendez-vous : l'horloge (30 s) vit ici, pas dans la page entière
-// ---------------------------------------------------------------------------
-const UpcomingAppointments = React.memo(function UpcomingAppointments({ items, onSelect }) {
-  const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 30000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const upcoming = useMemo(() => {
-    return items
-      .filter((item) => item.date && item.time)
-      .map((item) => ({ item, at: toDateTime(item) })) // date analysée une seule fois
-      .filter(({ at }) => at > now)
-      .sort((a, b) => a.at - b.at)
-      .slice(0, 3)
-      .map(({ item }) => item);
-  }, [items, now]);
-
-  return (
-    <div className="card-dash rounded-3xl p-6 mb-8 shadow-sm border border-black/10 bg-white/60">
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-          <h3 className="text-[10px] uppercase tracking-[0.3em] font-extrabold text-gray-600">
-            Prochains rendez-vous
-          </h3>
-        </div>
-        <Link
-          to="/admin/rendez-vous"
-          className="text-[10px] font-extrabold text-black hover:underline uppercase tracking-wider flex items-center gap-1"
-        >
-          Voir tout l'historique →
-        </Link>
-      </div>
-
-      {upcoming.length === 0 ? (
-        <p className="text-xs text-gray-400 font-medium italic">Aucun rendez-vous à venir pour le moment.</p>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {upcoming.map((item) => (
-            <div
-              key={item.id}
-              onClick={() => onSelect({ ...item })}
-              className="group relative bg-white/80 hover:bg-[#070709] hover:text-white p-4 rounded-2xl border border-black/5 hover:border-black transition-[background-color,border-color,box-shadow,color] duration-300 cursor-pointer flex items-center justify-between shadow-xs hover:shadow-lg"
-            >
-              <div className="overflow-hidden">
-                <p className="font-serif font-bold text-sm truncate group-hover:text-white transition-colors">
-                  {item.name}
-                </p>
-                <p className="text-[10px] text-gray-500 group-hover:text-gray-400 font-medium truncate">
-                  {item.service || "Service non spécifié"}
-                </p>
-              </div>
-              <div className="text-right shrink-0 ml-3">
-                <span className="inline-block px-2.5 py-1 rounded-lg bg-black/5 group-hover:bg-white/10 text-[9px] font-bold group-hover:text-gray-200 transition-colors">
-                  {item.date?.split("T")[0]} • {item.time}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-});
-
-// ---------------------------------------------------------------------------
-// Modale : le brouillon est local, donc chaque frappe ne re-rend plus toute la page
-// ---------------------------------------------------------------------------
 function EditModal({ appointment, onSave, onDelete, onClose }) {
   const [draft, setDraft] = useState(appointment);
 
@@ -223,7 +77,7 @@ function EditModal({ appointment, onSave, onDelete, onClose }) {
   }));
 
   return (
-    <div className="fixed inset-0 z-[999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-6 animate-fade-in">
+    <PreviewDialog label="Modifier le rendez-vous" onClose={onClose}>
       <div className="w-full max-w-lg card-dash rounded-[2.5rem] p-8 sm:p-10 shadow-2xl max-h-[90vh] overflow-y-auto bg-white border border-black/10">
         <div className="flex items-start justify-between mb-8">
           <div>
@@ -284,6 +138,12 @@ function EditModal({ appointment, onSave, onDelete, onClose }) {
             />
           </div>
 
+          <label className="block text-sm font-bold">
+            Statut
+            <select className={INPUT_CLASS} value={draft.status || "Confirmé"} onChange={event => setField("status", event.target.value)}>
+              {APPOINTMENT_STATUSES.map(status => <option key={status}>{status}</option>)}
+            </select>
+          </label>
           <div className="flex gap-3 pt-4">
             <button
               type="button"
@@ -311,7 +171,7 @@ function EditModal({ appointment, onSave, onDelete, onClose }) {
           </button>
         </div>
       </div>
-    </div>
+    </PreviewDialog>
   );
 }
 
@@ -319,12 +179,12 @@ function EditModal({ appointment, onSave, onDelete, onClose }) {
 // Page
 // ---------------------------------------------------------------------------
 function Admin() {
+  const [manualBooking, setManualBooking] = useState(null);
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [appointments, setAppointments] = useState([]); // semaine affichée
   const [upcomingRaw, setUpcomingRaw] = useState([]); // prochains rendez-vous (petite liste)
   const [editingAppointment, setEditingAppointment] = useState(null);
-  const [selectedDay, setSelectedDay] = useState(null);
-  const [weekShift, setWeekShift] = useState(0); // déclenche l'animation à chaque changement de semaine
+  const [selectedDay, setSelectedDay] = useState(() => ({ date: formatDate(new Date()) }));
   const [loadingWeek, setLoadingWeek] = useState(true);
 
   const [savingOpening, setSavingOpening] = useState(false);
@@ -381,11 +241,13 @@ function Admin() {
   }, []);
 
   useEffect(() => {
-    loadWeek();
+    const timer = setTimeout(loadWeek, 0);
+    return () => clearTimeout(timer);
   }, [loadWeek]);
 
   useEffect(() => {
-    loadUpcoming();
+    const timer = setTimeout(loadUpcoming, 0);
+    return () => clearTimeout(timer);
   }, [loadUpcoming]);
 
   const refresh = useCallback(
@@ -393,16 +255,6 @@ function Admin() {
     [loadWeek, loadUpcoming]
   );
 
-  // DÉCONNEXION
-  async function handleLogout() {
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      console.error("Erreur lors de la déconnexion :", error);
-      alert("Erreur lors de la déconnexion.");
-    } else {
-      window.location.reload();
-    }
-  }
 
   // INDEXATION DES DONNÉES EN MÉMOIRE
   useEffect(() => {
@@ -425,25 +277,13 @@ function Admin() {
     : null;
   const visibleStarts = new Set((slotsForDay?.data ?? []).map((slot) => slot.time));
 
-  const appointmentsMap = useMemo(() => {
-    const map = new Map();
-    appointments.forEach((item) => {
-      const dateStr = item.date?.split("T")[0];
-      if (dateStr && item.time) {
-        map.set(`${dateStr}_${item.time.replace(":", "h")}`, item);
-      }
-    });
-    return map;
-  }, [appointments]);
-
   // CHANGER DE SEMAINE : immédiat (plus d'attente artificielle de 200 ms)
   function changeWeek(value) {
     setCurrentDate((prev) => addDays(prev, value * 7));
-    setSelectedDay(null); // le jour sélectionné appartient à l'ancienne semaine
-    setWeekShift((prev) => prev + 1);
+    setSelectedDay({ date: formatDate(addDays(currentDate, value * 7)) });
+    setOpeningTime("");
   }
 
-  const getAppointment = (date, time) => appointmentsMap.get(date + "_" + time);
 
   async function setOpening(date, time, open) {
     if (savingOpening) return;
@@ -482,6 +322,7 @@ function Admin() {
         service: updatedAppointment.service,
         date: updatedAppointment.date,
         time: updatedAppointment.time,
+        status: updatedAppointment.status || "Confirmé",
       })
       .eq("id", updatedAppointment.id)
       .select("id")
@@ -520,281 +361,119 @@ function Admin() {
     }
   }
 
+  const dayAppointments = appointments.filter(item => item.date?.split("T")[0] === selectedDate)
+    .sort((a, b) => a.time.localeCompare(b.time));
+  const weekStart = weekDays[0].date;
+  const weekEnd = weekDays[6].date;
+  const bookedThisWeek = appointments.filter(item => {
+    const date = item.date?.split("T")[0];
+    return date >= weekStart && date <= weekEnd && occupiesTime(item);
+  });
+  const bookedMinutes = bookedThisWeek.reduce((sum, item) => sum + appointmentDuration(item), 0);
+  const completedThisWeek = bookedThisWeek.filter(item => item.status === "Effectué");
+  const completedMinutes = completedThisWeek.reduce((sum, item) => sum + appointmentDuration(item), 0);
+  const availableTimes = [...visibleStarts].sort();
+  const upcoming = upcomingRaw.filter(item => (!item.status || item.status === "Confirmé") && toDateTime(item) >= new Date())
+    .sort((a, b) => toDateTime(a) - toDateTime(b)).slice(0, 3);
+  const today = formatDate(new Date());
+  const selectDay = day => { setSelectedDay(day); setOpeningTime(""); };
+  const dateLabel = date => new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" })
+    .format(new Date(date + "T12:00:00"));
+
   return (
-    <div className="min-h-screen bg-[#F8F9FA] text-[#070709] overflow-hidden relative selection:bg-black selection:text-white font-sans pb-28">
-
-      <style>{STYLES}</style>
-
-      {BACKGROUND}
-
-      <div className="relative z-10 max-w-7xl mx-auto px-6 md:px-12 pt-10">
-
-        {/* HEADER SECTION */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
-          <div>
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-black/10 bg-black/5 text-[9px] tracking-[0.35em] uppercase text-gray-600 font-extrabold mb-4">
-              <span className="w-1.5 h-1.5 rounded-full bg-black animate-pulse" />
-              Panneau de Gestion
-            </div>
-
-            <h1 className="font-serif text-5xl sm:text-6xl md:text-7xl font-black uppercase tracking-tighter text-[#070709]">
-              Mon <span className="italic font-light text-gray-500">Planning</span>
-            </h1>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-3 bg-white/80 p-2 rounded-full border border-black/10 shadow-sm">
-              <button
-                onClick={() => changeWeek(-1)}
-                className="w-12 h-12 rounded-full bg-[#070709] text-white hover:bg-gray-800 transition-[background-color,transform] duration-300 flex items-center justify-center font-bold text-lg active:scale-90 shadow-md"
-                title="Semaine précédente"
-              >
-                ←
-              </button>
-              <span className="text-xs font-black uppercase tracking-widest px-4 text-gray-600">
-                Changer Semaine
-              </span>
-              <button
-                onClick={() => changeWeek(1)}
-                className="w-12 h-12 rounded-full bg-[#070709] text-white hover:bg-gray-800 transition-[background-color,transform] duration-300 flex items-center justify-center font-bold text-lg active:scale-90 shadow-md"
-                title="Semaine suivante"
-              >
-                →
-              </button>
-            </div>
-
-            {/* BOUTON TOUS LES RDV */}
-            <Link
-              to="/admin/rendez-vous"
-              className="btn-badass bg-[#070709] text-white border border-black px-6 py-4 rounded-full text-xs font-black uppercase tracking-widest flex items-center gap-2.5 shadow-md active:scale-95"
-              title="Consulter l'historique complet des rendez-vous"
-            >
-              <span className="text-sm">📋</span>
-              <span>Tous les RDV</span>
-            </Link>
-
-            {/* BOUTON CHIFFRE D'AFFAIRES */}
-            <Link
-              to="/admin/chiffre-affaires"
-              className="btn-badass bg-[#070709] text-white border border-black px-6 py-4 rounded-full text-xs font-black uppercase tracking-widest flex items-center gap-2.5 shadow-md active:scale-95"
-              title="Consulter les statistiques financières"
-            >
-              <span className="text-sm">📊</span>
-              <span>Chiffre d'Affaires</span>
-            </Link>
-
-            <button
-              onClick={handleLogout}
-              className="btn-badass bg-white/80 hover:bg-red-500 hover:text-white text-[#070709] border border-black/10 hover:border-red-500 px-6 py-4 rounded-full text-xs font-black uppercase tracking-widest flex items-center gap-2.5 shadow-sm active:scale-95"
-              title="Se déconnecter de la session admin"
-            >
-              <span className="text-sm">⎋</span>
-              <span>Déconnexion</span>
-            </button>
-          </div>
+    <main className="pro-view">
+      <header className="pro-heading">
+        <div><p>Votre espace de travail</p><h1>Planning</h1></div>
+        <button className="pro-button" type="button" onClick={() => {
+          setCurrentDate(new Date());
+          selectDay({ date: today, name: "Aujourd’hui" });
+        }}>Aujourd’hui</button>
+      </header>
+      <section className="pro-week-hours" aria-label="Heures de la semaine" aria-live="polite">
+        <div><h2>Heures réservées</h2><p>{dateLabel(weekStart)} – {dateLabel(weekEnd)}</p></div>
+        <div>
+          <strong>{loadingWeek ? "…" : formatDuration(bookedMinutes)}</strong>
+          <p>{!loadingWeek && bookedThisWeek.length + " rendez-vous"}</p>
         </div>
-
-        {/* ENCADRÉ PROCHAINS RENDEZ-VOUS */}
-        <UpcomingAppointments items={upcomingRaw} onSelect={setEditingAppointment} />
-
-        {/* LISTE DES JOURS (SEMAINE) */}
-        <div
-          key={weekShift}
-          className={`${weekShift ? "week-grid " : ""}grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4 mb-10`}
-        >
-          {weekDays.map((day) => {
-            const isSelected = selectedDay?.date === day.date;
-
-            return (
-              <button
-                key={day.date}
-                onClick={() => setSelectedDay(day)}
-                className={`
-                  relative text-left p-5 rounded-3xl transition-[transform,box-shadow,background-color,border-color,color] duration-300 cursor-pointer overflow-hidden
-                  ${
-                    isSelected
-                      ? "bg-[#070709] text-white shadow-xl scale-[1.03] ring-2 ring-black"
-                      : "card-dash hover:bg-white"
-                  }
-                `}
-              >
-                <div
-                  className={`text-[9px] uppercase tracking-[0.25em] font-extrabold mb-3 ${
-                    isSelected ? "text-gray-400" : "text-gray-500"
-                  }`}
-                >
-                  Jour
-                </div>
-
-                <div className="font-serif text-xl font-bold capitalize mb-1">{day.name}</div>
-
-                <div className={`text-xs font-semibold ${isSelected ? "text-gray-300" : "text-gray-600"}`}>
-                  {day.date}
-                </div>
-
-                {isSelected && (
-                  <span className="absolute top-4 right-4 w-2.5 h-2.5 rounded-full bg-white shadow-glow" />
-                )}
-              </button>
-            );
-          })}
+        <div className="pro-worked"><h2>Heures travaillées</h2>
+          <strong>{loadingWeek ? "…" : formatDuration(completedMinutes)}</strong>
+          <p>{!loadingWeek && completedThisWeek.length + " rendez-vous effectués"}</p>
         </div>
-
-        {/* AUCUN JOUR SÉLECTIONNÉ */}
-        {!selectedDay && (
-          <div className="card-dash rounded-[2.5rem] p-12 text-center shadow-lg my-12">
-            <div className="w-16 h-16 rounded-full bg-[#070709] text-white flex items-center justify-center mx-auto mb-6 text-2xl font-black shadow-md">
-              📅
+      </section>
+      <div className="pro-dashboard">
+        <section className="pro-panel">
+          <div className="pro-week-head">
+            <h2>{dateLabel(weekDays[0].date)} – {dateLabel(weekDays[6].date)}</h2>
+            <div className="pro-inline">
+              <button type="button" className="pro-button" aria-label="Semaine précédente" onClick={() => changeWeek(-1)}>←</button>
+              <button type="button" className="pro-button" aria-label="Semaine suivante" onClick={() => changeWeek(1)}>→</button>
             </div>
-            <h2 className="font-serif text-2xl md:text-3xl font-bold text-[#070709] mb-2">
-              Sélectionnez une journée
-            </h2>
-            <p className="text-gray-600 text-sm max-w-sm mx-auto font-light">
-              Cliquez sur l'un des jours ci-dessus pour ouvrir les créneaux ou consulter les rendez-vous pris.
-            </p>
           </div>
-        )}
-
-        {/* DETAIL DU JOUR SÉLECTIONNÉ */}
-        {selectedDay && (
-          <div className="card-dash rounded-[2.5rem] overflow-hidden shadow-2xl border border-black/10">
-            <div className="p-8 md:p-10 border-b border-black/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white/50">
-              <div>
-                <span className="text-[10px] uppercase tracking-[0.35em] text-gray-600 font-extrabold block mb-1">
-                  Planning du jour
-                </span>
-                <h2 className="font-serif text-3xl md:text-4xl font-black uppercase tracking-tight capitalize text-[#070709]">
-                  {selectedDay.name}
-                </h2>
-              </div>
-              <div className="inline-block px-5 py-2 rounded-full bg-black/5 text-xs font-black tracking-widest text-gray-700 border border-black/10">
-                {selectedDay.date}
-              </div>
+          <div className="pro-days" aria-label="Jours de la semaine" aria-busy={loadingWeek}>
+            {weekDays.map(day => {
+              const count = appointments.filter(item => item.date?.split("T")[0] === day.date && occupiesTime(item)).length;
+              return <button key={day.date} type="button" aria-pressed={selectedDate === day.date} onClick={() => selectDay(day)}>
+                <span>{day.name.slice(0, 3)}.</span><strong>{Number(day.date.slice(-2))}</strong><small>{count} RDV</small>
+              </button>;
+            })}
+          </div>
+          <div className="pro-day-detail">
+            <div className="pro-week-head">
+              <h2>Rendez-vous · {dateLabel(selectedDate)}</h2>
+              <button type="button" className="pro-button pro-primary" disabled={availableTimes.length === 0}
+                onClick={() => setManualBooking({ date: selectedDate, times: availableTimes, initialTime: "" })}>+ Ajouter un rendez-vous</button>
             </div>
-
-            <div className="p-6 md:p-8 space-y-4">
-              <div className="flex flex-wrap items-end gap-3">
-                <label className="flex flex-col gap-1 text-sm font-bold">
-                  Plage de 45 minutes à modifier
-                  <select
-                    value={openingTime}
-                    onChange={(event) => setOpeningTime(event.target.value)}
-                    className={INPUT_CLASS}
-                  >
-                    <option value="">Choisir une heure de début</option>
-                    {[...OPENING_STARTS].map(([time, start]) => (
-                      <option key={time} value={time}>
-                        {time} – {formatOpeningTime(start + OPENING_MINUTES)}
-                      </option>
-                    ))}
+            {loadingWeek ? <p role="status">Chargement…</p> : dayAppointments.length === 0 && <p>Aucun rendez-vous ce jour.</p>}
+            {dayAppointments.map(item => (
+              <div className="pro-entry" key={item.id}>
+                <strong>{item.time}</strong><div><b>{item.name}</b><small>{item.service} · {item.status || "Confirmé"}</small></div>
+                <button className="pro-button" type="button" onClick={() => setEditingAppointment({ ...item })}>Modifier</button>
+              </div>
+            ))}
+            <details className="pro-slots">
+              <summary>Gérer les créneaux en ligne {slotsForDay && !slotsForDay.error && "· " + visibleStarts.size + " ouverts"}</summary>
+              <div className="pro-inline pro-opening">
+                <label>Plage de 45 min
+                  <select value={openingTime} onChange={event => setOpeningTime(event.target.value)}>
+                    <option value="">Choisir une heure</option>
+                    {[...OPENING_STARTS].map(([time, start]) => <option key={time} value={time}>{time} – {formatOpeningTime(start + OPENING_MINUTES)}</option>)}
                   </select>
                 </label>
-                <button
-                  type="button"
-                  disabled={!openingTime || savingOpening}
-                  onClick={() => setOpening(selectedDate, openingTime, true)}
-                  className="rounded-xl bg-[#070709] px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
-                >
-                  Ouvrir
-                </button>
-                <button
-                  type="button"
-                  disabled={!openingTime || savingOpening}
-                  onClick={() => setOpening(selectedDate, openingTime, false)}
-                  className="rounded-xl border border-black/20 px-4 py-2 text-sm font-bold disabled:opacity-50"
-                >
-                  Fermer
-                </button>
+                <button type="button" className="pro-button pro-primary" disabled={!openingTime || savingOpening} onClick={() => setOpening(selectedDate, openingTime, true)}>Ouvrir</button>
+                <button type="button" className="pro-button" disabled={!openingTime || savingOpening} onClick={() => setOpening(selectedDate, openingTime, false)}>Fermer</button>
               </div>
-              <div aria-live="polite" aria-busy={!slotsForDay || loadingWeek || savingOpening}>
-                <h3 className="font-bold">Créneaux proposés aux clients</h3>
-                {slotsForDay?.error ? (
-                  <p className="text-sm text-red-700">Impossible de charger les créneaux.</p>
-                ) : slotsForDay && visibleStarts.size === 0 && (
-                  <p className="text-sm text-gray-600">Aucun créneau disponible à la réservation.</p>
-                )}
-              </div>
-              {[...new Set([
-                ...visibleStarts,
-                ...appointments
-                  .filter((item) => item.date === selectedDay.date && item.time)
-                  .map((item) => item.time.replace(":", "h")),
-              ])].sort().map((time) => {
-                const appointment = getAppointment(selectedDay.date, time);
-                const visible = visibleStarts.has(time);
-                const [hours, minutes] = time.split("h").map(Number);
-                const end = formatOpeningTime(hours * 60 + minutes + OPENING_MINUTES);
-
-                return (
-                  <div key={time} className="space-y-4">
-                    {appointment && (
-                      <div className="bg-[#070709] text-white rounded-2xl p-6 md:p-7 shadow-xl border border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-6 transition-transform hover:scale-[1.005]">
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-6 flex-1">
-                          <div className="bg-white/10 px-5 py-3 rounded-xl border border-white/10 text-center sm:text-left shrink-0">
-                            <span className="text-[8px] uppercase tracking-[0.3em] text-gray-400 font-extrabold block mb-0.5">
-                              Heure
-                            </span>
-                            <span className="font-serif text-2xl font-bold">{appointment.time}</span>
-                          </div>
-
-                          <div>
-                            <span className="text-[9px] uppercase tracking-[0.3em] text-gray-400 font-extrabold block mb-1">
-                              Rendez-vous
-                            </span>
-                            <h3 className="font-serif text-2xl font-bold text-white mb-1">{appointment.name}</h3>
-                            <span className="inline-block px-3 py-1 rounded-full bg-white/10 text-[10px] font-bold text-gray-300 uppercase tracking-widest">
-                              {appointment.service}
-                            </span>
-                          </div>
-
-                          <div className="sm:border-l border-white/10 sm:pl-6 text-xs text-gray-400 space-y-1">
-                            <p className="font-semibold text-gray-300">📞 {appointment.phone}</p>
-                            <p className="break-all font-light">✉️ {appointment.email}</p>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => setEditingAppointment({ ...appointment })}
-                          className="px-6 py-3 rounded-xl border border-white/20 text-white text-[10px] font-black uppercase tracking-[0.25em] transition-[background-color,color,transform] hover:bg-white hover:text-black active:scale-95 shrink-0"
-                        >
-                          Modifier
-                        </button>
-                      </div>
-                    )}
-                    {visible && (
-                      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-black/10 p-5">
-                        <p className="font-serif text-xl font-bold text-[#070709]">{time} – {end}</p>
-                        <button
-                          type="button"
-                          disabled={savingOpening}
-                          onClick={() => setOpening(selectedDate, time, false)}
-                          className="rounded-xl border border-black/20 px-4 py-2 text-sm font-bold disabled:opacity-50"
-                        >
-                          Fermer
-                        </button>
-                      </div>
-                    )}
+              <div className="pro-inline" aria-live="polite">
+                {!slotsForDay && <p>Chargement…</p>}
+                {slotsForDay?.error && <p>Impossible de charger les créneaux.</p>}
+                {slotsForDay && !slotsForDay.error && visibleStarts.size === 0 && <p>Aucun créneau ouvert.</p>}
+                {availableTimes.map(time => (
+                  <div className="pro-slot-pair" key={time}>
+                    <button className="pro-button" type="button" aria-label={"Réserver à " + time}
+                      onClick={() => setManualBooking({ date: selectedDate, times: availableTimes, initialTime: time })}>{time}</button>
+                    <button className="pro-button" type="button" disabled={savingOpening}
+                      aria-label={"Fermer le créneau de " + time} onClick={() => setOpening(selectedDate, time, false)}>×</button>
                   </div>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+              <BlockRange key={selectedDate} date={selectedDate} appointments={dayAppointments}
+                onBlocked={() => setOpeningRevision(revision => revision + 1)} />
+            </details>
           </div>
-        )}
-
-        {/* MODALE DE MODIFICATION */}
-        {editingAppointment && (
-          <EditModal
-            key={editingAppointment.id}
-            appointment={editingAppointment}
-            onSave={saveAppointment}
-            onDelete={deleteAppointment}
-            onClose={() => setEditingAppointment(null)}
-          />
-        )}
-
+        </section>
+        <aside className="pro-panel pro-next">
+          <h2>À venir</h2>
+          {upcoming.length === 0 && <p>Aucun rendez-vous à venir.</p>}
+          {upcoming.map(item => <button key={item.id} type="button" onClick={() => setEditingAppointment({ ...item })}>
+            <span>{dateLabel(item.date.split("T")[0])} · {item.time}</span><strong>{item.name}</strong><small>{item.service}</small>
+          </button>)}
+          <Link className="studio-text-link" to="/admin/rendez-vous">Tous les rendez-vous ↗</Link>
+        </aside>
       </div>
-    </div>
+      {editingAppointment && <EditModal key={editingAppointment.id} appointment={editingAppointment}
+        onSave={saveAppointment} onDelete={deleteAppointment} onClose={() => setEditingAppointment(null)} />}
+      {manualBooking && <ManualAppointment {...manualBooking} onClose={() => setManualBooking(null)}
+        onCreated={async () => { await refresh(); setManualBooking(null); }} />}
+    </main>
   );
 }
 
