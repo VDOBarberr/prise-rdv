@@ -123,7 +123,7 @@ button:not(:disabled) { cursor: pointer; }
   .nav-book { min-height: 39px; padding-inline: 12px; gap: 8px; }
   .vdo-hero { min-height: 0; }
   .vdo-hero-brand { position:relative; inset:auto; height:clamp(210px,63vw,350px); }
-  .vdo-hero-brand img { width:145%; }
+  .vdo-hero-brand img { width:145%; object-position:center calc(50% + 10px); }
 
   .vdo-hero-content { padding-block: 24px 30px; }
   .vdo-hero h1 { font-size: clamp(64px, 19vw, 116px); margin-block: 20px; }
