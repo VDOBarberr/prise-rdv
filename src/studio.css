@@ -159,6 +159,11 @@ button:not(:disabled) { cursor: pointer; }
 .pro-heading h1 { font-size: clamp(35px, 5vw, 58px); letter-spacing: -.06em; line-height: 1; font-weight: 850; }
 .pro-view h2 { font-size: 19px; line-height: 1.15; font-weight: 800; letter-spacing: -.025em; }
 .pro-panel { min-width: 0; background: #fdfdfd; border: 1px solid #dadada; border-radius: 12px; padding: clamp(13px, 2.2vw, 25px); }
+.pro-push { padding: 0 14px; margin-bottom: 12px; }
+.pro-push summary { cursor: pointer; min-height: 44px; padding: 12px 0; font-weight: 700; }
+.pro-push p { margin: 0 0 12px; }
+.pro-push-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.pro-push-actions .pro-button { min-height: 44px; }
 .pro-dashboard { display: grid; gap: 16px; grid-template-columns: minmax(0,1.9fr) minmax(215px,1fr); align-items: start; }
 .pro-week-head,.pro-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pro-week-head { justify-content: space-between; }

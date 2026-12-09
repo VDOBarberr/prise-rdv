@@ -1,0 +1,4 @@
+project_id = "vdo-barber"
+
+[functions.booking-push]
+verify_jwt = false

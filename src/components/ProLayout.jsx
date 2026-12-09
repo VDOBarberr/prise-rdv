@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet } from "react-router-dom";
 import { supabase } from "../services/supabase";
 import ProtectedRoute from "./ProtectedRoute";
 import RouteLoading from "./RouteLoading";
+import AdminPush from "./AdminPush";
 
 function ProNavigation() {
   return (
@@ -21,6 +22,7 @@ function ProNavigation() {
         }}>Se déconnecter</button>
       </aside>
       <div className="pro-content">
+        <AdminPush />
         <Suspense fallback={<RouteLoading />}><Outlet /></Suspense>
       </div>
     </div>
