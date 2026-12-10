@@ -2,36 +2,46 @@ import { Link, useSearchParams } from "react-router-dom"
 import { SERVICES } from "../services/menu"
 import { useRef, useState } from "react"
 import { supabase } from "../services/supabase"
+import { Icon } from "../components/ScreenUI"
+import { appointmentClock, bookingDateLabel, parisClock, todayInParis } from "../services/parisBooking"
 
 function formatPhoneNumber(phone) {
   const cleaned = (phone || "").replace(/\D/g, "")
-  if (cleaned.startsWith("33") && cleaned.length === 11) {
-    return "0" + cleaned.slice(2)
-  }
-  return cleaned
-}
-
-function getTodayDate() {
-  const now = new Date()
-  const y = now.getFullYear()
-  const m = String(now.getMonth() + 1).padStart(2, "0")
-  const d = String(now.getDate()).padStart(2, "0")
-  return `${y}-${m}-${d}`
+  return cleaned.replace(/^(?:0033|33)(?=\d{9}$)/, "0")
 }
 
 function isSlotInPast(dateStr, timeStr) {
-  if (!dateStr || !timeStr) return false
+  const start = appointmentClock(dateStr, timeStr)
+  return start !== "" && start <= parisClock()
+}
 
-  const match = String(timeStr).match(/^(\d{1,2})h?(\d{2})?$/i)
-  if (!match) return false
-
-  const hours = Number(match[1])
-  const minutes = Number(match[2] || 0)
-
-  const slotDate = new Date(`${dateStr}T00:00:00`)
-  slotDate.setHours(hours, minutes, 0, 0)
-
-  return slotDate <= new Date()
+function BookingCalendar({ selectedDate, onSelect }) {
+  const today = todayInParis();
+  const [month, setMonth] = useState(() => (selectedDate || today).slice(0, 7));
+  const [year, monthNumber] = month.split("-").map(Number);
+  const first = new Date(Date.UTC(year, monthNumber - 1, 1, 12));
+  const last = new Date(Date.UTC(year, monthNumber, 0, 12)).getUTCDate();
+  const offset = (first.getUTCDay() + 6) % 7;
+  const label = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(first);
+  function move(delta) {
+    setMonth(new Date(Date.UTC(year, monthNumber - 1 + delta, 1, 12)).toISOString().slice(0, 7));
+  }
+  return <div className="book-calendar">
+    <div className="spread">
+      <button type="button" className="btn" aria-label="Mois précédent" disabled={month <= today.slice(0, 7)} onClick={() => move(-1)}>‹</button>
+      <strong aria-live="polite">{label}</strong>
+      <button type="button" className="btn" aria-label="Mois suivant" onClick={() => move(1)}>›</button>
+    </div>
+    <div className="book-days">
+      {["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map(day => <small key={day}>{day}</small>)}
+      {Array.from({ length: offset }, (_, i) => <span key={"empty-" + i} aria-hidden="true" />)}
+      {Array.from({ length: last }, (_, i) => {
+        const date = month + "-" + String(i + 1).padStart(2, "0");
+        return <button type="button" key={date} aria-label={bookingDateLabel(date)} aria-pressed={selectedDate === date}
+          disabled={date < today} onClick={() => onSelect(date)}>{i + 1}</button>;
+      })}
+    </div>
+  </div>;
 }
 
 function Booking() {
@@ -40,6 +50,9 @@ function Booking() {
   const [availability, setAvailability] = useState([])
   const [selectedDate, setSelectedDate] = useState("")
   const [selectedSlot, setSelectedSlot] = useState(null)
+  const [step, setStep] = useState(initialService ? 1 : 0)
+  const stage = useRef(null)
+  const saving = useRef(false)
 
   const [loadingSlots, setLoadingSlots] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -59,6 +72,18 @@ function Booking() {
   // (sinon, en changeant de date rapidement, les créneaux d'une autre date pouvaient s'afficher)
   const slotsRequestId = useRef(0)
 
+  function goToStep(next) {
+    setStep(next)
+    window.scrollTo({ top: 0, behavior: "instant" })
+    stage.current?.focus({ preventScroll: true })
+  }
+
+  function selectDate(date) {
+    if (date === selectedDate && !message) return
+    setSelectedDate(date)
+    loadAvailability(date)
+  }
+
   async function loadAvailability(date) {
     const requestId = ++slotsRequestId.current
 
@@ -71,6 +96,7 @@ function Booking() {
 
     setLoadingSlots(true)
     setMessage("")
+    setAvailability([])
 
     try {
       const { data, error } = await supabase.rpc("booking_slots", { p_day: date })
@@ -97,6 +123,7 @@ function Booking() {
 
   async function createAppointment(e) {
     e.preventDefault()
+    if (saving.current || step !== 2) return
     setMessage("")
 
     if (!selectedSlot) {
@@ -107,6 +134,7 @@ function Booking() {
     if (isSlotInPast(selectedSlot.date, selectedSlot.time)) {
       setMessage("Ce créneau horaire est déjà dépassé. Veuillez en choisir un autre.")
       setSelectedSlot(null)
+      goToStep(1)
       return
     }
 
@@ -115,6 +143,7 @@ function Booking() {
       return
     }
 
+    saving.current = true
     setLoading(true)
 
     const formattedPhone = formatPhoneNumber(form.phone)
@@ -133,10 +162,13 @@ function Booking() {
         })
 
       if (appointmentError) {
-        setMessage(["23P01", "23514"].includes(appointmentError.code)
-          ? "Ce créneau est indisponible. Choisissez-en un autre."
-          : "La réservation n’a pas pu être enregistrée. Réessayez.")
-        await loadAvailability(selectedDate)
+        if (["23P01", "23514"].includes(appointmentError.code)) {
+          goToStep(1)
+          await loadAvailability(selectedDate)
+          setMessage("Ce créneau est indisponible. Choisissez-en un autre.")
+        } else {
+          setMessage("La réservation n’a pas pu être enregistrée. Réessayez.")
+        }
         return
       }
 
@@ -150,11 +182,12 @@ function Booking() {
       })
 
       setConfirmed(true)
-      await loadAvailability(selectedDate)
+      window.scrollTo({ top: 0, behavior: "instant" })
     } catch (error) {
       console.error("Erreur réservation :", error)
       setMessage("Une erreur inattendue est survenue. Réessayez.")
     } finally {
+      saving.current = false
       setLoading(false)
     }
   }
@@ -165,12 +198,12 @@ function Booking() {
 
 
   const dateLabel = selectedDate
-    ? new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(new Date(selectedDate + "T12:00:00"))
+    ? bookingDateLabel(selectedDate)
     : ""
 
   return (
-    <main className="vdo-booking studio-wrap">
-      <header className="vdo-section-title">
+    <main className="vdo-booking inner screen book-flow" ref={stage} tabIndex={-1}>
+      <header className="vdo-section-title book-heading">
         <div><h1>Réserver<span>.</span></h1><p className="booking-intro">Choisis ta prestation, puis un créneau au studio.</p></div>
         <Link className="studio-text-link" to="/mes-rendez-vous">Retrouver un rendez-vous</Link>
       </header>
@@ -186,7 +219,12 @@ function Booking() {
       ) : (
         <form className="vdo-book-grid" onSubmit={createAppointment}>
           <div className="vdo-book-fields">
-            <fieldset disabled={loading}>
+            <ol className="book-progress" aria-label="Étapes de réservation">
+              {["Prestation", "Créneau", "Coordonnées"].map((label, index) => (
+                <li key={label} aria-current={index === step ? "step" : undefined} data-done={index < step}>{index + 1}. {label}</li>
+              ))}
+            </ol>
+            <fieldset hidden={step !== 0} disabled={loading || step !== 0}>
               <legend>Prestation</legend>
               <div className="vdo-service-options">
                 {SERVICES.map(({ name, price }) => {
@@ -201,16 +239,9 @@ function Booking() {
                 })}
               </div>
             </fieldset>
-            <fieldset disabled={loading}>
+            <fieldset hidden={step !== 1} disabled={loading || step !== 1}>
               <legend>Date et heure</legend>
-              <label className="vdo-date-label">Date
-                <input type="date" min={getTodayDate()} required value={selectedDate} onChange={(event) => {
-                  const date = event.target.value
-                  setSelectedDate(date)
-                  setMessage("")
-                  loadAvailability(date)
-                }} />
-              </label>
+              {step === 1 && <BookingCalendar selectedDate={selectedDate} onSelect={selectDate} />}
               {loadingSlots && <p role="status">Chargement des créneaux…</p>}
               {!loadingSlots && selectedDate && availableSlots.length === 0 && <p>Aucun créneau disponible à cette date.</p>}
               {!loadingSlots && availableSlots.length > 0 && (
@@ -224,7 +255,7 @@ function Booking() {
                 </div>
               )}
             </fieldset>
-            <fieldset disabled={loading}>
+            <fieldset hidden={step !== 2} disabled={loading || step !== 2}>
               <legend>Coordonnées</legend>
               <div className="vdo-contact-fields">
                 {[
@@ -248,9 +279,13 @@ function Booking() {
               <div><dt>Horaire</dt><dd>{selectedSlot?.time || "À choisir"}</dd></div>
             </dl>
             {message && <p className="vdo-book-message" role="alert">{message}</p>}
-            <button type="submit" className="studio-button" disabled={loading}>
-              {loading ? "Validation…" : "Confirmer le rendez-vous"}
-            </button>
+            <div className="book-actions">
+              {step > 0 && <button type="button" className="btn" disabled={loading} onClick={() => { setMessage(""); goToStep(step - 1); }}>Retour</button>}
+              {step < 2
+                ? <button type="button" className="btn book-primary" disabled={step === 0 ? !form.service : !selectedSlot}
+                    onClick={() => goToStep(step + 1)}>Continuer <Icon name="arrow" /></button>
+                : <button type="submit" className="btn book-primary" disabled={loading}>{loading ? "Validation…" : "Confirmer le rendez-vous"}</button>}
+            </div>
           </aside>
         </form>
       )}

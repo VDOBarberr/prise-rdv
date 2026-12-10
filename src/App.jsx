@@ -6,6 +6,8 @@ import Home from "./pages/Home";
 
 const Booking = lazy(() => import("./pages/Booking"));
 const Prestations = lazy(() => import("./pages/Prestations"));
+const Infos = lazy(() => import("./pages/Infos"));
+const Galerie = lazy(() => import("./pages/Galerie"));
 const MesRendezVous = lazy(() => import("./pages/MesRendezVous"));
 const Login = lazy(() => import("./pages/Login"));
 const ProLayout = lazy(() => import("./components/ProLayout"));
@@ -15,10 +17,10 @@ const ChiffreAffaires = lazy(() => import("./pages/ChiffreAffaires"));
 
 function PublicLayout() {
   return (
-    <>
+    <div className="public-app">
       <Navbar />
       <Suspense fallback={<RouteLoading />}><Outlet /></Suspense>
-    </>
+    </div>
   );
 }
 
@@ -38,6 +40,8 @@ export default function App() {
             <Route index element={<Home />} />
             <Route path="reservation" element={<Booking />} />
             <Route path="prestations" element={<Prestations />} />
+            <Route path="infos" element={<Infos />} />
+            <Route path="galerie" element={<Galerie />} />
             <Route path="mes-rendez-vous" element={<MesRendezVous />} />
             <Route path="login" element={<Login />} />
           </Route>

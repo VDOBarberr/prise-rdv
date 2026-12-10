@@ -1,78 +1,41 @@
-import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
+import { Icon, ScreenLink } from "../components/ScreenUI";
 import { SERVICES } from "../services/menu";
-import CutGallery from "../components/CutGallery";
-
-function Reveal({ children, className = "" }) {
-  const panel = useRef(null);
-  useEffect(() => {
-    const element = panel.current;
-    if (!window.IntersectionObserver || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      element.animate(
-        [{ opacity: 0.3, transform: "translateY(22px)" }, { opacity: 1, transform: "translateY(0)" }],
-        { duration: 540, easing: "cubic-bezier(.2,.65,.3,1)" },
-      );
-      observer.disconnect();
-    }, { threshold: 0.14 });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return <div className={className} ref={panel}>{children}</div>;
-}
 
 export default function Home() {
   return (
-    <main className="vdo-home">
-      <section className="vdo-hero">
-        <div className="vdo-hero-brand" aria-hidden="true">
-          <img src="/images/logo-vdo-barber.png" alt="" fetchPriority="high" />
-        </div>
-        <div className="vdo-hero-content studio-wrap">
-          <div className="vdo-intro"><span></span> Studio de coiffure masculine · Bouchoir</div>
-          <h1 aria-label="VDO Barber">VDO<span>Barber</span></h1>
-          <div className="vdo-hero-bottom">
-            <p>Coupe sur mesure, dégradé et taille de barbe avec Victor.</p>
-            <Link className="studio-button" to="/reservation">Prendre rendez-vous</Link>
-          </div>
+    <main className="inner screen front">
+      <section className="front-stage">
+        <div className="front-art" aria-hidden="true"><div className="front-orbit">
+          {Array.from({ length: 9 }, (_, i) => <i key={i} />)}
+        </div></div>
+        <div className="front-meta"><span className="front-place"><i aria-hidden="true" />Bouchoir</span><span>Uniquement sur rendez-vous</span></div>
+        <div>
+          <h1 className="front-title">VDO <span>Barber</span></h1>
+          <p>Coupes sur mesure, dégradés et taille de barbe.</p>
+          <Link className="btn front-cta" to="/reservation">Prendre rendez-vous <Icon name="arrow" /></Link>
         </div>
       </section>
-      <section id="coupes" className="vdo-gallery-section">
-        <Reveal className="studio-wrap">
-          <div className="vdo-section-title">
-            <h2>Les coupes<span>.</span></h2>
-            <Link className="studio-text-link" to="/prestations">Toutes les prestations</Link>
-          </div>
-          <CutGallery />
-        </Reveal>
-      </section>
-      <section className="vdo-menu-section" id="tarifs">
-        <Reveal className="studio-wrap vdo-menu-grid">
-          <div>
-            <h2>À la carte<span>.</span></h2>
-            <Link className="studio-button studio-button-dark" to="/reservation">Réserver</Link>
-          </div>
-          <dl className="studio-prices">
-            {SERVICES.map(({ name, price, description }) => (
-              <div key={name}>
-                <dt>{name}<small>{description}</small></dt>
-                <dd>{price.replace("€", " €")}</dd>
-              </div>
+      <div className="front-body">
+        <section className="front-services">
+          <h2>À la carte</h2>
+          <div className="line">
+            {SERVICES.slice(0, 3).map(({ name, price }) => (
+              <Link className="row" key={name} to={"/reservation?prestation=" + encodeURIComponent(name)}>
+                <span><strong>{name}</strong><small>45 min</small></span><b>{price.replace("€", " €")}</b>
+              </Link>
             ))}
-          </dl>
-        </Reveal>
-      </section>
-      <footer className="vdo-footer">
-        <div className="studio-wrap">
-          <div><h2>VDO Barber</h2><p>Bouchoir · Sur rendez-vous</p></div>
-          <nav aria-label="Accès rapides">
-            <Link to="/reservation">Réserver</Link>
-            <Link to="/mes-rendez-vous">Mes rendez-vous</Link>
-            <Link to="/admin">Espace pro</Link>
-          </nav>
-        </div>
-      </footer>
+          </div>
+          <ScreenLink to="/prestations" icon="list">Toutes les prestations</ScreenLink>
+        </section>
+        <section>
+          <h2>Le salon</h2>
+          <div className="line">
+            <ScreenLink to="/galerie" icon="photo">Galerie des coupes</ScreenLink>
+            <ScreenLink to="/infos" icon="info">Infos pratiques</ScreenLink>
+          </div>
+        </section>
+      </div>
     </main>
   );
 }

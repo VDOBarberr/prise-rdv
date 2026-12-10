@@ -393,8 +393,8 @@ function Admin() {
           <div className="pro-week-head">
             <h2>{dateLabel(weekDays[0].date)} – {dateLabel(weekDays[6].date)}</h2>
             <div className="pro-inline">
-              <button type="button" className="pro-button" aria-label="Semaine précédente" onClick={() => changeWeek(-1)}>Préc.</button>
-              <button type="button" className="pro-button" aria-label="Semaine suivante" onClick={() => changeWeek(1)}>Suiv.</button>
+              <button type="button" className="pro-button pro-week-arrow" aria-label="Semaine précédente" onClick={() => changeWeek(-1)}>‹</button>
+              <button type="button" className="pro-button pro-week-arrow" aria-label="Semaine suivante" onClick={() => changeWeek(1)}>›</button>
             </div>
           </div>
           <label className="pro-date-jump">Aller à une date

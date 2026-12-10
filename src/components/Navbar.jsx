@@ -1,50 +1,27 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
+import { Icon } from "./ScreenUI";
 
 const links = [
-  ["/", "Accueil"],
-  ["/prestations", "Prestations"],
-  ["/mes-rendez-vous", "Mes rendez-vous"],
-  ["/admin", "Espace pro"],
+  ["/", "Accueil", "home"],
+  ["/prestations", "Prestations", "list"],
+  ["/reservation", "Réserver", "calendar"],
+  ["/mes-rendez-vous", "Mes RDV", "users"],
+  ["/infos", "Infos", "info"],
 ];
 
 export default function Navbar() {
-  const { pathname } = useLocation();
-  const [openPath, setOpenPath] = useState(null);
-  const expanded = openPath === pathname;
-  const menuButton = useRef(null);
-
-  useEffect(() => {
-    if (!expanded) return;
-    function dismiss(event) {
-      if (event.key !== "Escape") return;
-      setOpenPath(null);
-      menuButton.current?.focus();
-    }
-    window.addEventListener("keydown", dismiss);
-    return () => window.removeEventListener("keydown", dismiss);
-  }, [expanded]);
-
   return (
-    <header className="studio-nav">
-      <div className="studio-wrap studio-nav-inner">
-        <Link className="studio-brand" to="/" onClick={() => setOpenPath(null)}>
-          VDO<span>BARBER STUDIO</span>
-        </Link>
-        <button ref={menuButton} type="button" className="studio-menu" aria-expanded={expanded} aria-controls="studio-links"
-          onClick={() => setOpenPath(expanded ? null : pathname)}>
-          <span className="studio-menu-icon" aria-hidden="true"><i /><i /></span>
-          {expanded ? "Fermer" : "Menu"}
-        </button>
-        {expanded && <div className="studio-menu-scrim" aria-hidden="true" onClick={() => setOpenPath(null)} />}
-        <nav id="studio-links" aria-label="Navigation principale" className={expanded ? "is-open" : ""}>
-          {links.map(([path, label]) => (
-            <NavLink key={path} to={path} end onClick={() => setOpenPath(null)}>{label}</NavLink>
+    <header className="app-top">
+      <div className="inner app-top-inner">
+        <Link className="app-brand" to="/"><img src="/images/vdo-app-180.png" alt="" width="36" height="36" />VDO Barber</Link>
+        <nav className="app-nav" aria-label="Navigation principale">
+          {links.map(([path, label, icon]) => (
+            <NavLink key={path} to={path} end className={path === "/reservation" ? "app-reserve" : undefined}>
+              <Icon name={icon} /><span>{label}</span>
+            </NavLink>
           ))}
         </nav>
-        <Link className="studio-button nav-book" to="/reservation" onClick={() => setOpenPath(null)}>
-          Réserver
-        </Link>
+        <Link className="btn app-pro-access" to="/admin">Espace pro</Link>
       </div>
     </header>
   );

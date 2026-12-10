@@ -1,124 +1,95 @@
 import { Link } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
+import { Icon } from "../components/ScreenUI";
 import { supabase } from "../services/supabase";
+import { appointmentClock, bookingDateLabel, bookingMonthLabel, parisClock } from "../services/parisBooking";
 
-// ---------------------------------------------------------------------------
-// Fonctions pures hors du composant (jamais recréées au rendu)
-// ---------------------------------------------------------------------------
-
-// FORMATAGE LISIBLE DE LA DATE (YYYY-MM-DD -> DD/MM/YYYY)
-function formatDate(rawDate) {
-  if (!rawDate) return "";
-  const cleanDate = rawDate.split("T")[0];
-  const [year, month, day] = cleanDate.split("-");
-  if (!year || !month || !day) return rawDate;
-  return `${day}/${month}/${year}`;
+function Tickets({ label, items }) {
+  if (items.length === 0) return null;
+  return <section className="lookup-result">
+    <h2>{label}</h2>
+    <div className="lookup-tickets">
+      {items.map(({ item }) => {
+        const status = item.status || "Confirmé";
+        return <article className="lookup-ticket" key={item.id}>
+          <time className="lookup-ticket-date" dateTime={item.date} aria-label={bookingDateLabel(item.date)}>
+            <b>{Number(item.date.slice(8, 10))}</b><small>{bookingMonthLabel(item.date)}</small>
+          </time>
+          <div className="lookup-ticket-detail">
+            <div><h3>{item.service}</h3><p>{bookingDateLabel(item.date)} · {item.time}</p></div>
+            <span className={"lookup-status" + (status === "Confirmé" ? "" : " inactive")}>{status}</span>
+          </div>
+        </article>;
+      })}
+    </div>
+  </section>;
 }
 
-// DATE + HEURE -> timestamp en heure locale ("11h00", "11:00", "9h"…)
-function getAppointmentTime(item) {
-  if (!item?.date || !item?.time) return 0;
-
-  const [year, month, day] = String(item.date).split("T")[0].split("-").map(Number);
-  if (!year || !month || !day) return 0;
-
-  const match = String(item.time).match(/^(\d{1,2})\s*[h:]?\s*(\d{2})?$/i);
-  if (!match) return 0;
-
-  return new Date(year, month - 1, day, Number(match[1]), Number(match[2] || 0), 0).getTime();
-}
-
-function MesRendezVous() {
+export default function MesRendezVous() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-
   const [appointments, setAppointments] = useState([]);
-
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
-
-
-  // "Maintenant" stable, rafraîchi chaque minute (avant : recalculé à chaque rendu)
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [now, setNow] = useState(parisClock);
   useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 60000);
+    const timer = setInterval(() => setNow(parisClock()), 60000);
     return () => clearInterval(timer);
   }, []);
 
-  // RECHERCHE DE RDV
-  async function runSearch() {
+  async function search(event) {
+    event.preventDefault();
+    if (loading) return;
     setMessage("");
     setAppointments([]);
-
-    if (!name.trim() || !phone.trim()) {
-      setMessage("Veuillez renseigner votre nom et votre téléphone.");
-      return;
-    }
-
     setLoading(true);
-
     try {
       const { data, error } = await supabase.rpc("find_booking", { p_name: name.trim(), p_phone: phone.trim() });
-      if (error) {
-        setMessage("La recherche est momentanément indisponible.");
-        return;
-      }
-
-      if ((data || []).length === 0) {
-        setAppointments([]);
-        setMessage("Aucun rendez-vous trouvé. Vérifiez le nom et le numéro de téléphone.");
-        return;
-      }
-
-      setAppointments(data);
-    } catch (error) {
-      console.error(error);
-      setMessage("Une erreur inattendue est survenue.");
+      if (error) throw error;
+      setAppointments(data || []);
+      if (!data?.length) setMessage("Aucun rendez-vous trouvé. Vérifiez le nom et le numéro de téléphone.");
+    } catch {
+      setMessage("La recherche est momentanément indisponible. Réessayez.");
     } finally {
       setLoading(false);
     }
   }
 
-  function handleSubmit(e) {
-    e.preventDefault();
-    runSearch();
-  }
-
-  // Dates calculées une seule fois, puis tri (avant : dates recréées à chaque rendu et à chaque comparaison)
-  const { upcomingAppointments, pastAppointments } = useMemo(() => {
-    const rows = appointments.map((item) => ({ item, at: getAppointmentTime(item) }));
-
-    const upcoming = rows.filter((row) => row.at >= nowMs).sort((a, b) => a.at - b.at);
-    const past = rows.filter((row) => row.at < nowMs).sort((a, b) => b.at - a.at);
-
-    return { upcomingAppointments: upcoming, pastAppointments: past };
-  }, [appointments, nowMs]);
+  const { upcoming, past } = useMemo(() => {
+    const items = appointments.map(item => ({ item, at: appointmentClock(item.date, item.time) }));
+    return {
+      upcoming: items.filter(row => row.at >= now).sort((a, b) => a.at.localeCompare(b.at)),
+      past: items.filter(row => row.at < now).sort((a, b) => b.at.localeCompare(a.at)),
+    };
+  }, [appointments, now]);
 
   return (
-    <main className="client-area studio-wrap">
-      <div className="client-lead">
-        <h1>Mes rendez-vous<span>.</span></h1>
-        <p>Retrouve ta réservation avec le nom et le numéro utilisés à la réservation.</p>
-        <Link className="studio-text-link" to="/reservation">Prendre un rendez-vous</Link>
-      </div>
-      <div className="client-main">
-        <form className="client-search" onSubmit={handleSubmit}>
-          <label>Nom complet<input type="text" autoComplete="name" required value={name} onChange={event => setName(event.target.value)} /></label>
-          <label>Téléphone<input type="tel" autoComplete="tel" required value={phone} onChange={event => setPhone(event.target.value)} /></label>
-          <button type="submit" className="studio-button" disabled={loading}>{loading ? "Recherche…" : "Rechercher"}</button>
-          {message && <p role="status">{message}</p>}
-        </form>
-        {[["À venir", upcomingAppointments], ["Historique", pastAppointments]].map(([label, items]) => items.length > 0 && (
-          <section className="client-results" key={label}>
-            <h2>{label}</h2>
-            {items.map(({ item }) => <article key={item.id}>
-              <div><strong>{item.service}</strong><p>{formatDate(item.date)} à {item.time} · {item.status || "Confirmé"}</p></div>
-            </article>)}
-          </section>
-        ))}
+    <main className="inner screen lookup-screen">
+      <div className="lookup-layout">
+        <header className="lookup-intro">
+          <div className="lookup-art" aria-hidden="true"><Icon name="calendar" /></div>
+          <h1>Mes rendez-vous</h1><p>Utilisez les mêmes coordonnées que lors de votre réservation.</p>
+          <Link to="/reservation">Prendre un rendez-vous</Link>
+        </header>
+        <div>
+          <form className="lookup-form client-search" onSubmit={search}>
+            <div className="lookup-fields">
+              <label className="lookup-field">Nom et prénom<Icon name="users" />
+                <input autoComplete="name" minLength={2} maxLength={120} required value={name} onChange={event => setName(event.target.value)} />
+              </label>
+              <label className="lookup-field">Numéro de téléphone<Icon name="phone" />
+                <input type="tel" autoComplete="tel" maxLength={28} required value={phone} onChange={event => setPhone(event.target.value)} />
+              </label>
+            </div>
+            <button type="submit" className="btn lookup-search" disabled={loading}>{loading ? "Recherche…" : "Rechercher"}<Icon name="arrow" /></button>
+            {message && <p role="status">{message}</p>}
+          </form>
+          <div aria-live="polite">
+            <Tickets label="À venir" items={upcoming} />
+            <Tickets label="Historique" items={past} />
+          </div>
+        </div>
       </div>
     </main>
   );
 }
-
-export default MesRendezVous;
