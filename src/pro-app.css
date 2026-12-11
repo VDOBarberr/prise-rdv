@@ -58,6 +58,16 @@
 .pro-client-search{display:grid;gap:5px;margin-bottom:12px;font-size:.88rem;font-weight:650;max-width:560px}
 .pro-client-search input{border:1px solid #bbc1b5;border-radius:8px;background:white;font-size:16px;min-height:44px;padding:8px}
 .pro-app-sheet{display:grid;gap:8px;overflow-wrap:anywhere}
+.pro-app-sheet h2,.pro-app-sheet h3{margin:0}
+.pro-appointment-sheet{max-width:540px}
+.pro-appointment-sheet .pro-app-row{min-height:45px;padding-block:6px}
+.pro-appointment-sheet dd{font-weight:650;text-align:right}
+.pro-sheet-fields{display:grid;gap:8px}
+.pro-sheet-fields label,.pro-appointment-sheet>label{display:grid;gap:4px;font-size:.88rem;font-weight:650}
+.pro-sheet-fields input,.pro-sheet-fields select,.pro-sheet-fields textarea,.pro-appointment-sheet textarea{min-width:0;width:100%;min-height:44px;background:white;border:1px solid #b8bcb2;border-radius:8px;padding:8px;font-size:16px}
+.pro-danger{color:#923e30}
+.pro-app .studio-dialog:has(.pro-app-sheet){width:min(100%,560px);max-width:100%;max-height:88dvh}
+@media(max-width:899px){.pro-app .studio-dialog:has(.pro-app-sheet){margin:auto auto 0;border-radius:16px 16px 0 0}.pro-app-sheet{max-width:none;padding-bottom:calc(16px + env(safe-area-inset-bottom))}}
 @media(min-width:650px){.pro-home-layout{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:22px}.pro-spotlight{padding:18px}}
 @media(min-width:900px){
  .pro-app-nav{inset:calc(64px + env(safe-area-inset-top)) auto 0 0;width:180px;padding:14px;align-content:start;gap:5px;border-right:1px solid var(--line);background:#f4f5f0;border-top:0}
@@ -70,3 +80,7 @@
 }
 @media(max-width:899px){.pro-app:has(input:focus,textarea:focus,[open].studio-dialog) .pro-app-nav{visibility:hidden}}
 @media(prefers-reduced-motion:no-preference){.pro-spotlight{animation:lookup-rise .24s ease-out both}}
+.pro-client-search select,.pro-stats-range input{border:1px solid #bbc1b5;border-radius:8px;background:white;font-size:16px;min-height:44px;padding:8px;max-width:100%}
+.pro-stats-range label{display:grid;gap:4px;font-size:.85rem}
+.pro-stats-section{margin-top:16px}
+.pro-stats-section section>meter{display:block;width:100%;height:10px}

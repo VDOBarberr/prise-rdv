@@ -3,18 +3,8 @@ import { Link } from "react-router-dom";
 import { supabase } from "../services/supabase";
 import { appointmentClock, bookingDateLabel, parisClock, todayInParis } from "../services/parisBooking";
 import { occupiesTime } from "../services/schedule";
-import { SERVICES } from "../services/menu";
+import { bookingPrice, euro } from "../services/bookingPrice";
 import { ProLink, ProTitle } from "../components/ProUI";
-
-const euro = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 2, minimumFractionDigits: 0 });
-const menuPrices = new Map(SERVICES.map(service => [service.name.toLowerCase(), Number.parseFloat(service.price)]));
-menuPrices.set("coupe + barbe", 20);
-menuPrices.set("coupe transformation", 20);
-
-function price(service) {
-  const tagged = String(service || "").match(/\((\d+(?:[.,]\d+)?)\s*€\s*\)/);
-  return tagged ? Number(tagged[1].replace(",", ".")) : menuPrices.get(service?.trim().toLowerCase()) ?? 0;
-}
 
 export default function ProHome() {
   const [state, setState] = useState(null);
@@ -23,13 +13,15 @@ export default function ProHome() {
     let active = true;
     async function read() {
       try {
-        const [today, future, slots] = await Promise.all([
+        const [today, future, slots, payments] = await Promise.all([
           supabase.from("appointments").select("id,name,service,date,time,status").eq("date", day).order("time"),
           supabase.from("appointments").select("id,name,service,date,time,status").gte("date", day).eq("status", "Confirmé").order("date").order("time").limit(100),
           supabase.rpc("booking_slots", { p_day: day }),
+          supabase.from("booking_staff_details").select("paid_amount,paid_at").gte("paid_at", new Date(Date.parse(day) - 86400000).toISOString())
+            .lt("paid_at", new Date(Date.parse(day) + 2 * 86400000).toISOString()),
         ]);
-        if (today.error || future.error || slots.error) throw Error("Chargement de l’activité");
-        if (active) setState({ today: today.data || [], future: future.data || [], slots: slots.data || [] });
+        if (today.error || future.error || slots.error || payments.error) throw Error("Chargement de l’activité");
+        if (active) setState({ today: today.data || [], future: future.data || [], slots: slots.data || [], payments: payments.data || [] });
       } catch {
         if (active) setState({ error: true });
       }
@@ -43,7 +35,8 @@ export default function ProHome() {
   const next = remaining[0] || state?.future?.find(a => appointmentClock(a.date, a.time) >= now);
   const slots = (state?.slots || []).filter(slot => appointmentClock(slot.date || day, slot.time) >= now).slice(0, 4);
   const booked = todayRows.filter(occupiesTime);
-  const realized = todayRows.filter(a => a.status === "Effectué");
+  const received = (state?.payments || []).filter(payment => todayInParis(new Date(payment.paid_at)) === day)
+    .reduce((sum, payment) => sum + Number(payment.paid_amount || 0), 0);
   return <main className="pro-app-width pro-app-view">
     <ProTitle title="Aujourd’hui"><Link to="/admin/notifications" className="pro-button">Notifications</Link></ProTitle>
     <p className="pro-now-date">{bookingDateLabel(day)}</p>
@@ -60,8 +53,8 @@ export default function ProHome() {
           <dl className="pro-home-metrics">
             <div><dt>Rendez-vous</dt><dd>{booked.length}</dd></div>
             <div><dt>Restants</dt><dd>{remaining.length}</dd></div>
-            <div><dt>Prévision</dt><dd>{euro.format(booked.reduce((sum, a) => sum + price(a.service), 0))}</dd></div>
-            <div><dt>Prestations effectuées</dt><dd>{euro.format(realized.reduce((sum, a) => sum + price(a.service), 0))}</dd></div>
+            <div><dt>Prévision</dt><dd>{euro.format(booked.reduce((sum, a) => sum + bookingPrice(a), 0))}</dd></div>
+            <div><dt>Encaissé</dt><dd>{euro.format(received)}</dd></div>
           </dl>
         </div>
         <div className="pro-home-side">

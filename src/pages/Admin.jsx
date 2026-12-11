@@ -1,7 +1,7 @@
 import PreviewDialog from "../components/PreviewDialog";
 import { BlockRange, ManualAppointment, OpenRange } from "../components/AdminScheduling";
-import { APPOINTMENT_STATUSES, appointmentDuration, occupiesTime, timeInMinutes } from "../services/schedule";
-import BookingTimeSelect from "../components/BookingTimeSelect";
+import { appointmentDuration, occupiesTime, timeInMinutes } from "../services/schedule";
+import AppointmentPanel from "../components/AppointmentPanel";
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { supabase } from "../services/supabase";
@@ -20,17 +20,7 @@ function formatDuration(minutes) {
 
 
 // Seulement les colonnes réellement utilisées par la page
-const APPOINTMENT_COLUMNS = "id,name,phone,email,service,date,time,status,duration_minutes";
-
-const EDIT_FIELDS = [
-  { key: "name", label: "Nom", type: "text" },
-  { key: "phone", label: "Téléphone", type: "tel" },
-  { key: "email", label: "Email", type: "email" },
-  { key: "date", label: "Date", type: "date" },
-];
-
-const INPUT_CLASS =
-  "w-full bg-[#FAFAF8] border border-black/10 p-3.5 rounded-xl text-sm font-medium outline-none focus:border-black focus:bg-white transition-colors";
+const APPOINTMENT_COLUMNS = "id,name,phone,email,service,date,time,status,duration_minutes,booking_staff_details(private_note,paid_amount,paid_at,arrived_at)";
 
 function addDays(date, n) {
   const result = new Date(date);
@@ -54,121 +44,6 @@ function toDateTime(item) {
   return new Date(`${item.date.split("T")[0]}T${item.time.replace("h", ":")}:00`);
 }
 
-// Styles hors du composant : chaîne constante.
-// - plus de backdrop-filter sur chaque carte, plus de halo flouté animé
-// - plus de "transition: all"
-// - animations coupées si l'utilisateur demande moins de mouvement
-function EditModal({ appointment, onSave, onDelete, onClose }) {
-  const [draft, setDraft] = useState(appointment);
-
-  const setField = (key, value) => setDraft((prev) => ({
-    ...prev,
-    [key]: value,
-    ...(key === "date" && value !== prev.date ? { time: "" } : {}),
-  }));
-
-  return (
-    <PreviewDialog label="Modifier le rendez-vous" onClose={onClose}>
-      <div className="w-full max-w-lg card-dash rounded-[2.5rem] p-8 sm:p-10 shadow-2xl max-h-[90vh] overflow-y-auto bg-white border border-black/10">
-        <div className="flex items-start justify-between mb-8">
-          <div>
-            <span className="text-[9px] uppercase tracking-[0.35em] text-gray-600 font-extrabold block mb-1">
-              Administration
-            </span>
-            <h2 className="font-serif text-2xl sm:text-3xl font-black text-[#070709]">
-              Modifier le RDV
-            </h2>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-10 h-10 rounded-full border border-black/10 flex items-center justify-center font-bold text-lg hover:bg-black hover:text-white transition-colors"
-          >
-            ×
-          </button>
-        </div>
-
-        <div className="space-y-4">
-          {EDIT_FIELDS.map(({ key, label, type }) => (
-            <div key={key}>
-              <label className="block text-[10px] uppercase tracking-[0.25em] text-gray-600 font-bold mb-1.5">
-                {label}
-              </label>
-              <input
-                type={type}
-                value={(key === "date" ? draft.date?.split("T")[0] : draft[key]) || ""}
-                onChange={(e) => setField(key, e.target.value)}
-                className={INPUT_CLASS}
-              />
-            </div>
-          ))}
-
-          <div>
-            <label className="block text-[10px] uppercase tracking-[0.25em] text-gray-600 font-bold mb-1.5">
-              Heure
-            </label>
-            <BookingTimeSelect
-                appointment={appointment}
-                date={draft.date?.split("T")[0] || ""}
-                time={draft.time || ""}
-                onChange={(value) => setField("time", value)}
-                className={INPUT_CLASS}
-              />
-          </div>
-
-          <div>
-            <label className="block text-[10px] uppercase tracking-[0.25em] text-gray-600 font-bold mb-1.5">
-              Prestation
-            </label>
-            <input
-              type="text"
-              value={draft.service || ""}
-              onChange={(e) => setField("service", e.target.value)}
-              className={INPUT_CLASS}
-            />
-          </div>
-
-          <label className="block text-sm font-bold">
-            Statut
-            <select className={INPUT_CLASS} value={draft.status || "Confirmé"} onChange={event => setField("status", event.target.value)}>
-              {APPOINTMENT_STATUSES.map(status => <option key={status}>{status}</option>)}
-            </select>
-          </label>
-          <div className="flex gap-3 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 border border-black/10 py-4 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-gray-100 transition-colors"
-            >
-              Annuler
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onSave(draft)}
-              className="btn-badass flex-1 bg-[#070709] text-white py-4 rounded-xl text-xs font-black uppercase tracking-wider shadow-lg"
-            >
-              Enregistrer
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={onDelete}
-            className="w-full border border-red-500/20 text-red-600 hover:bg-red-500 hover:text-white py-3.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors mt-2"
-          >
-            Supprimer le rendez-vous
-          </button>
-        </div>
-      </div>
-    </PreviewDialog>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Page
-// ---------------------------------------------------------------------------
 function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly }) {
   const initialDate = requestedDate || todayInParis();
   const [agendaMode, setAgendaMode] = useState("Journée");
@@ -293,6 +168,11 @@ function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly })
     setCurrentDate(next);
     setSelectedDay({ date: formatDate(next) });
   }
+  function changeDay(value) {
+    const next = addDays(new Date(selectedDate + "T12:00:00"), value);
+    setCurrentDate(next);
+    setSelectedDay({ date: formatDate(next) });
+  }
 
 
   async function closeOpening(date, time) {
@@ -395,11 +275,13 @@ function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly })
     <div className="pro-worked"><h2>Heures travaillées</h2><strong>{loadingWeek ? "…" : formatDuration(completedMinutes)}</strong>
       <p>{!loadingWeek && completedThisWeek.length + " rendez-vous effectués"}</p></div>
   </section>;
+  const byDay = !availabilityOnly && agendaMode === "Journée";
+  const move = byDay ? changeDay : agendaMode === "Mois" ? changeMonth : changeWeek;
   const weekArrows = <div className="pro-inline">
-    <button type="button" className="pro-button pro-week-arrow" aria-label={agendaMode === "Mois" ? "Mois précédent" : "Semaine précédente"}
-      onClick={() => agendaMode === "Mois" ? changeMonth(-1) : changeWeek(-1)}>‹</button>
-    <button type="button" className="pro-button pro-week-arrow" aria-label={agendaMode === "Mois" ? "Mois suivant" : "Semaine suivante"}
-      onClick={() => agendaMode === "Mois" ? changeMonth(1) : changeWeek(1)}>›</button>
+    <button type="button" className="pro-button pro-week-arrow" aria-label={byDay ? "Jour précédent" : agendaMode === "Mois" ? "Mois précédent" : "Semaine précédente"}
+      onClick={() => move(-1)}>‹</button>
+    <button type="button" className="pro-button pro-week-arrow" aria-label={byDay ? "Jour suivant" : agendaMode === "Mois" ? "Mois suivant" : "Semaine suivante"}
+      onClick={() => move(1)}>›</button>
   </div>;
   const openingControls = <>
     <section className="pro-availability">
@@ -441,7 +323,7 @@ function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly })
   const monthLabel = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" }).format(currentDate);
   const daysInMonth = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0).getDate();
   const monthOffset = (new Date(currentDate.getFullYear(), currentDate.getMonth(), 1).getDay() + 6) % 7;
-  const visibleAppointments = agendaMode === "Liste" ? appointments.filter(item => item.date >= weekStart && item.date <= weekEnd)
+  const visibleAppointments = ["Liste", "Semaine"].includes(agendaMode) ? appointments.filter(item => item.date >= weekStart && item.date <= weekEnd)
     .sort((a, b) => a.date.localeCompare(b.date) || timeInMinutes(a.time) - timeInMinutes(b.time)) : dayAppointments;
   const timeline = [
     ...dayAppointments.filter(occupiesTime).map(item => ({ item, time: item.time, duration: appointmentDuration(item) })),
@@ -456,10 +338,12 @@ function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly })
     <main className="pro-view">
       <header className="pro-heading">
         <div><h1>Agenda</h1></div>
-        <button className="pro-button" type="button" onClick={() => {
+        <div className="pro-inline"><button className="pro-button" type="button" onClick={() => {
           setCurrentDate(new Date(today + "T12:00:00"));
           selectDay({ date: today, name: "Aujourd’hui" });
         }}>Aujourd’hui</button>
+        <button type="button" className="pro-button pro-primary" disabled={availableTimes.length === 0}
+          onClick={() => setManualBooking({ date: selectedDate, times: availableTimes, initialTime: "" })}>+ Ajouter</button></div>
       </header>
       <div className="pro-agenda-modes" aria-label="Mode d’affichage">
         {["Journée", "Semaine", "Mois", "Liste"].map(mode => <button className="pro-button" type="button" key={mode}
@@ -468,7 +352,7 @@ function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly })
       <div className="pro-dashboard">
         <section className="pro-panel">
           <div className="pro-week-head">
-            <h2 className="pro-capitalize">{agendaMode === "Mois" ? monthLabel : dateLabel(weekStart) + " – " + dateLabel(weekEnd)}</h2>
+            <h2 className="pro-capitalize">{byDay ? dateLabel(selectedDate) : agendaMode === "Mois" ? monthLabel : dateLabel(weekStart) + " – " + dateLabel(weekEnd)}</h2>
             {weekArrows}
           </div>
           <label className="pro-date-jump">Aller à une date
@@ -499,11 +383,8 @@ function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly })
             })}
           </div>}
           <div className="pro-day-detail">
-            {openingControls}
             <div className="pro-week-head">
-              <h2>Rendez-vous · {dateLabel(selectedDate)}</h2>
-              <button type="button" className="pro-button pro-primary" disabled={availableTimes.length === 0}
-                onClick={() => setManualBooking({ date: selectedDate, times: availableTimes, initialTime: "" })}>+ Ajouter un rendez-vous</button>
+              <h2>Rendez-vous · {["Liste", "Semaine"].includes(agendaMode) ? dateLabel(weekStart) + " – " + dateLabel(weekEnd) : dateLabel(selectedDate)}</h2>
             </div>
             {loadingWeek ? <p role="status">Chargement…</p> : visibleAppointments.length === 0 && <p>Aucun rendez-vous sur cette période.</p>}
             {agendaMode === "Journée" && timeline.length > 0 && <div className="pro-timeline" aria-label="Agenda horaire" style={{ "--hour": px(60) + "px", height: px(end - start) }}>
@@ -518,10 +399,11 @@ function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly })
             </div>}
             {visibleAppointments.filter(item => agendaMode !== "Journée" || !occupiesTime(item)).map(item => (
               <div className="pro-entry" key={item.id}>
-                <strong>{agendaMode === "Liste" ? dateLabel(item.date) + " · " : ""}{item.time}</strong><div><b>{item.name}</b><small>{item.service} · {item.status || "Confirmé"}</small></div>
+                <strong>{["Liste", "Semaine"].includes(agendaMode) ? dateLabel(item.date) + " · " : ""}{item.time}</strong><div><b>{item.name}</b><small>{item.service} · {item.status || "Confirmé"}</small></div>
                 <button className="pro-button" type="button" onClick={() => setEditingAppointment({ ...item })}>Modifier</button>
               </div>
             ))}
+            {openingControls}
             <details className="pro-slots">
               <summary>Gérer les créneaux en ligne {slotsForDay && !slotsForDay.error && "· " + visibleStarts.size + " ouverts"}</summary>
               <div className="pro-inline" aria-live="polite">
@@ -552,8 +434,10 @@ function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly })
         </aside>
       </div>
       {agendaMode !== "Mois" && hours}
-      {editingAppointment && <EditModal key={editingAppointment.id} appointment={editingAppointment}
-        onSave={saveAppointment} onDelete={deleteAppointment} onClose={() => setEditingAppointment(null)} />}
+      {editingAppointment && <PreviewDialog label="Rendez-vous" onClose={() => setEditingAppointment(null)}>
+        <AppointmentPanel key={editingAppointment.id} appointment={editingAppointment} onSave={saveAppointment}
+          onDelete={deleteAppointment} onClose={() => setEditingAppointment(null)} />
+      </PreviewDialog>}
       {manualBooking && <ManualAppointment {...manualBooking} onClose={() => setManualBooking(null)}
         onCreated={async () => { await refresh(); setManualBooking(null); }} />}
     </main>

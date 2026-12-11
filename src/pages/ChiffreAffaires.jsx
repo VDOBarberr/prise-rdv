@@ -1,6 +1,8 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import { occupiesTime } from "../services/schedule";
 import { supabase } from "../services/supabase";
+import { todayInParis } from "../services/parisBooking";
+import { euro } from "../services/bookingPrice";
 
 // 🏷️ TARIFAIRE DE TES PRESTATIONS
 const TARIFS_SERVICES = {
@@ -93,90 +95,122 @@ function computeStats(appointments) {
   };
 }
 
-function ChiffreAffaires() {
-  const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
-  const [stats, setStats] = useState({ months: [], total: 0, realized: 0 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+const periods = ["Aujourd’hui", "Cette semaine", "Ce mois", "Cette année", "Personnalisée"];
+const dayMs = 86400000;
+const shift = (date, days) => new Date(Date.parse(date) + days * dayMs).toISOString().slice(0, 10);
 
-  // Années déjà chargées : revenir sur une année est instantané (le cache disparaît en quittant la page)
-  const cacheRef = useRef(new Map());
-
-  useEffect(() => {
-    const cached = cacheRef.current.get(selectedYear);
-    if (cached) {
-      setStats(cached);
-      setError(false);
-      setLoading(false);
-      return;
-    }
-
-    // Évite qu'une réponse lente d'une année précédente écrase l'année affichée
-    let cancelled = false;
-
-    async function load() {
-      setLoading(true);
-      setError(false);
-
-      try {
-        const { data, error: queryError } = await supabase
-          .from("appointments")
-          .select("*")
-          .gte("date", `${selectedYear}-01-01`)
-          // "< 1er janvier suivant" plutôt que "<= 31 décembre" : un rendez-vous du 31 décembre
-          // ne peut plus être oublié si la colonne est un timestamp
-          .lt("date", `${selectedYear + 1}-01-01`);
-
-        if (queryError) throw queryError;
-        if (cancelled) return;
-
-        const computed = computeStats(data || []);
-        cacheRef.current.set(selectedYear, computed);
-        setStats(computed);
-      } catch (err) {
-        console.error("Erreur lors du calcul du CA :", err);
-        if (!cancelled) setError(true);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedYear]);
-
-  const currency = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 2 });
-  const maximum = Math.max(1, ...stats.months.map(item => item.total));
-  const totalCount = stats.months.reduce((sum, item) => sum + item.count, 0);
-  return (
-    <main className="pro-view">
-      <header className="pro-heading"><div><p>Suivi d’activité</p><h1>Chiffre d’affaires</h1></div>
-        <div className="pro-inline">
-          <button type="button" className="pro-button" aria-label="Année précédente" onClick={() => setSelectedYear(year => year - 1)}>Préc.</button>
-          <strong>{selectedYear}</strong>
-          <button type="button" className="pro-button" aria-label="Année suivante" onClick={() => setSelectedYear(year => year + 1)}>Suiv.</button>
-        </div>
-      </header>
-      {loading ? <p role="status">Chargement…</p> : error ? <p role="alert">Impossible de charger les chiffres.</p> : (
-        <>
-          <div className="pro-metrics">
-            <div><span>Chiffre réalisé</span><strong>{currency.format(stats.realized)}</strong></div>
-            <div><span>Chiffre prévu (réalisé inclus)</span><strong>{currency.format(stats.total)}</strong></div>
-            <div><span>Rendez-vous comptabilisés</span><strong>{totalCount}</strong></div>
-          </div>
-          <section className="pro-panel pro-months">
-            <h2>Par mois</h2>
-            {stats.months.map(item => <div key={item.month}>
-              <span>{item.month}</span><meter aria-label={item.month} min="0" max={maximum} value={item.total} />
-              <span className="pro-month-values"><strong>{currency.format(item.realized)}</strong> réalisés<br />{currency.format(item.total)} prévus</span>
-            </div>)}
-          </section>
-        </>
-      )}
-    </main>
-  );
+function boundaries(period, today, custom, year) {
+  if (period === "Personnalisée") return custom;
+  if (period === "Aujourd’hui") return [today, today];
+  if (period === "Cette semaine") {
+    const monday = shift(today, -((new Date(today).getUTCDay() + 6) % 7));
+    return [monday, shift(monday, 6)];
+  }
+  if (period === "Ce mois") {
+    const date = new Date(today);
+    const end = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+    return [today.slice(0, 8) + "01", end];
+  }
+  return [year + "-01-01", year + "-12-31"];
 }
 
-export default ChiffreAffaires;
+async function collect(createQuery) {
+  const size = 500;
+  const rows = [];
+  for (let offset = 0; ; offset += size) {
+    const { data, error } = await createQuery().range(offset, offset + size - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if ((data || []).length < size) return rows;
+  }
+}
+
+export default function ChiffreAffaires() {
+  const today = todayInParis();
+  const [period, setPeriod] = useState(periods[0]);
+  const [year, setYear] = useState(() => Number(today.slice(0, 4)));
+  const [custom, setCustom] = useState([today, today]);
+  const [result, setResult] = useState(null);
+  const [chart, setChart] = useState("");
+  const [first, last] = boundaries(period, today, custom, year);
+  const key = first + ":" + last;
+  useEffect(() => {
+    let current = true;
+    async function read() {
+      try {
+        const [appointments, payments] = await Promise.all([
+          collect(() => supabase.from("appointments").select("id,date,service,status").gte("date", first).lte("date", last).order("id")),
+          collect(() => supabase.from("booking_staff_details").select("appointment_id,paid_amount,paid_at")
+            .gte("paid_at", shift(first, -1) + "T00:00:00Z").lt("paid_at", shift(last, 2) + "T00:00:00Z").order("appointment_id")),
+        ]);
+        if (current) setResult({ key, appointments, payments: payments.filter(payment => {
+          const day = todayInParis(new Date(payment.paid_at));
+          return day >= first && day <= last;
+        }) });
+      } catch {
+        if (current) setResult({ key, error: true });
+      }
+    }
+    read();
+    return () => { current = false; };
+  }, [first, last, key]);
+  const data = result?.key === key ? result : null;
+  const all = data?.appointments || [];
+  const active = all.filter(occupiesTime);
+  const paid = data?.payments || [];
+  const cash = paid.reduce((sum, item) => sum + Number(item.paid_amount), 0);
+  const forecast = active.reduce((sum, item) => sum + getPrice(item), 0);
+  const services = new Map();
+  for (const item of active) {
+    const label = String(item.service || "Prestation").replace(PRICE_IN_SERVICE, "").trim();
+    const existing = services.get(label) || { count: 0, amount: 0 };
+    services.set(label, { count: existing.count + 1, amount: existing.amount + getPrice(item) });
+  }
+  const ranked = [...services].sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]));
+  const monthly = period === "Cette année" ? computeStats(all).months : [];
+  const metrics = [
+    ["Encaissé", euro.format(cash)],
+    ["Prévisionnel", euro.format(forecast)],
+    ["Prestations terminées", all.filter(a => a.status === "Effectué").length],
+    ["Panier moyen encaissé", paid.length ? euro.format(cash / paid.length) : "—"],
+    ["Annulations", all.filter(a => a.status === "Annulé").length],
+    ["Absences", all.filter(a => a.status === "Absent").length],
+  ];
+  return <main className="pro-app-width pro-app-view">
+    <header className="pro-app-title"><h1>Statistiques</h1></header>
+    <p className="pro-now-date">Suivi des réservations et des encaissements.</p>
+    <label className="pro-client-search">Période<select value={period} onChange={event => { setPeriod(event.target.value); setChart(""); }}>
+      {periods.map(value => <option key={value}>{value}</option>)}
+    </select></label>
+    {period === "Cette année" && <div className="pro-inline">
+      <button type="button" className="pro-button" aria-label="Année précédente" onClick={() => setYear(value => value - 1)}>‹</button><strong>{year}</strong>
+      <button type="button" className="pro-button" aria-label="Année suivante" onClick={() => setYear(value => value + 1)}>›</button>
+    </div>}
+    {period === "Personnalisée" && <div className="pro-inline pro-stats-range">
+      <label>Du<input type="date" value={custom[0]} max={custom[1]} onChange={event => {
+        const value = event.target.value; if (value) setCustom(previous => [value, previous[1] < value ? value : previous[1]]);
+      }} /></label>
+      <label>Au<input type="date" value={custom[1]} min={custom[0]} onChange={event => {
+        const value = event.target.value; if (value) setCustom(previous => [previous[0] > value ? value : previous[0], value]);
+      }} /></label>
+    </div>}
+    {!data ? <p role="status">Chargement…</p> : data.error ? <p role="alert">Impossible de charger les chiffres.</p> : <>
+      <dl className="pro-home-metrics">{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      <section className="pro-stats-section pro-months">
+        <h2>Prestations les plus réservées</h2>
+        {ranked.length === 0 && <p>Aucune prestation sur cette période.</p>}
+        {ranked.map(([label, value]) => <section key={label}>
+          <button type="button" className="pro-app-row" aria-expanded={chart === label} onClick={() => setChart(chart === label ? "" : label)}>
+            <strong>{label}</strong><b>{value.count}</b>
+          </button>
+          <meter aria-label={label} min={0} max={ranked[0][1].count} value={value.count} />
+          {chart === label && <p>{euro.format(value.amount)} prévus</p>}
+        </section>)}
+      </section>
+      {monthly.length > 0 && <section className="pro-panel pro-months pro-stats-section">
+        <h2>Par mois</h2>{monthly.map(item => <div key={item.month}><span>{item.month}</span><meter aria-label={item.month} min={0}
+          max={Math.max(1, ...monthly.map(m => m.total))} value={item.total} /><span>{euro.format(item.total)} prévus</span></div>)}
+      </section>}
+    </>}
+  </main>;
+}
