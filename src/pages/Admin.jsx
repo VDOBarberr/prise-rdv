@@ -1,10 +1,11 @@
 import PreviewDialog from "../components/PreviewDialog";
 import { BlockRange, ManualAppointment, OpenRange } from "../components/AdminScheduling";
-import { APPOINTMENT_STATUSES, appointmentDuration, occupiesTime } from "../services/schedule";
+import { APPOINTMENT_STATUSES, appointmentDuration, occupiesTime, timeInMinutes } from "../services/schedule";
 import BookingTimeSelect from "../components/BookingTimeSelect";
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { supabase } from "../services/supabase";
+import { parisClock, todayInParis } from "../services/parisBooking";
 
 // ---------------------------------------------------------------------------
 // Constantes et fonctions pures hors du composant (jamais recréées au rendu)
@@ -168,13 +169,16 @@ function EditModal({ appointment, onSave, onDelete, onClose }) {
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
-function Admin() {
+function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly }) {
+  const initialDate = requestedDate || todayInParis();
+  const [agendaMode, setAgendaMode] = useState("Journée");
+  const [editingAvailability, setEditingAvailability] = useState(false);
   const [manualBooking, setManualBooking] = useState(null);
-  const [currentDate, setCurrentDate] = useState(() => new Date());
+  const [currentDate, setCurrentDate] = useState(() => new Date(initialDate + "T12:00:00"));
   const [appointments, setAppointments] = useState([]); // semaine affichée
   const [upcomingRaw, setUpcomingRaw] = useState([]); // prochains rendez-vous (petite liste)
   const [editingAppointment, setEditingAppointment] = useState(null);
-  const [selectedDay, setSelectedDay] = useState(() => ({ date: formatDate(new Date()) }));
+  const [selectedDay, setSelectedDay] = useState(() => ({ date: initialDate }));
   const [loadingWeek, setLoadingWeek] = useState(true);
 
   const [savingOpening, setSavingOpening] = useState(false);
@@ -182,6 +186,7 @@ function Admin() {
   const [clientSlots, setClientSlots] = useState(null);
   const selectedDate = selectedDay?.date;
   const weekRequestId = useRef(0);
+  const handledLink = useRef(false);
 
   // JOURS DE LA SEMAINE + PLAGE À CHARGER
   // La plage déborde d'un jour de chaque côté : si la colonne "date" est un timestamp,
@@ -193,10 +198,10 @@ function Admin() {
         name,
         date: formatDate(addDays(monday, index)),
       })),
-      rangeFrom: formatDate(addDays(monday, -1)),
-      rangeTo: formatDate(addDays(monday, 8)),
+      rangeFrom: agendaMode === "Mois" ? formatDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1)) : formatDate(addDays(monday, -1)),
+      rangeTo: agendaMode === "Mois" ? formatDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1)) : formatDate(addDays(monday, 8)),
     };
-  }, [currentDate]);
+  }, [currentDate, agendaMode]);
 
   // CHARGEMENT DE LA SEMAINE AFFICHÉE (et plus de toute la base à chaque fois)
   const loadWeek = useCallback(
@@ -265,11 +270,28 @@ function Admin() {
     ? clientSlots
     : null;
   const visibleStarts = new Set((slotsForDay?.data ?? []).map((slot) => slot.time));
+  useEffect(() => {
+    if (handledLink.current || availabilityOnly) return;
+    const appointment = appointments.find(item => String(item.id) === requestedId);
+    const times = (slotsForDay?.data ?? []).map(slot => slot.time);
+    if (!appointment && !times.includes(requestedSlot)) return;
+    const timer = setTimeout(() => {
+      handledLink.current = true;
+      if (appointment) setEditingAppointment({ ...appointment });
+      else setManualBooking({ date: selectedDate, times, initialTime: requestedSlot });
+    });
+    return () => clearTimeout(timer);
+  }, [appointments, requestedId, requestedSlot, slotsForDay, selectedDate, availabilityOnly]);
 
   // CHANGER DE SEMAINE : immédiat (plus d'attente artificielle de 200 ms)
   function changeWeek(value) {
     setCurrentDate((prev) => addDays(prev, value * 7));
-    setSelectedDay({ date: formatDate(addDays(currentDate, value * 7)) });
+    setSelectedDay({ date: formatDate(addDays(new Date(selectedDate + "T12:00:00"), value * 7)) });
+  }
+  function changeMonth(value) {
+    const next = new Date(currentDate.getFullYear(), currentDate.getMonth() + value, 1, 12);
+    setCurrentDate(next);
+    setSelectedDay({ date: formatDate(next) });
   }
 
 
@@ -363,39 +385,91 @@ function Admin() {
   const availableTimes = [...visibleStarts].sort();
   const upcoming = upcomingRaw.filter(item => (!item.status || item.status === "Confirmé") && toDateTime(item) >= new Date())
     .sort((a, b) => toDateTime(a) - toDateTime(b)).slice(0, 3);
-  const today = formatDate(new Date());
+  const today = todayInParis();
   const selectDay = day => { setSelectedDay(day); };
   const dateLabel = date => new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" })
     .format(new Date(date + "T12:00:00"));
+  const hours = <section className="pro-week-hours" aria-label="Heures de la semaine" aria-live="polite">
+    <div><h2>Heures réservées</h2><p>{dateLabel(weekStart)} – {dateLabel(weekEnd)}</p></div>
+    <div><strong>{loadingWeek ? "…" : formatDuration(bookedMinutes)}</strong><p>{!loadingWeek && bookedThisWeek.length + " rendez-vous"}</p></div>
+    <div className="pro-worked"><h2>Heures travaillées</h2><strong>{loadingWeek ? "…" : formatDuration(completedMinutes)}</strong>
+      <p>{!loadingWeek && completedThisWeek.length + " rendez-vous effectués"}</p></div>
+  </section>;
+  const weekArrows = <div className="pro-inline">
+    <button type="button" className="pro-button pro-week-arrow" aria-label={agendaMode === "Mois" ? "Mois précédent" : "Semaine précédente"}
+      onClick={() => agendaMode === "Mois" ? changeMonth(-1) : changeWeek(-1)}>‹</button>
+    <button type="button" className="pro-button pro-week-arrow" aria-label={agendaMode === "Mois" ? "Mois suivant" : "Semaine suivante"}
+      onClick={() => agendaMode === "Mois" ? changeMonth(1) : changeWeek(1)}>›</button>
+  </div>;
+  const openingControls = <>
+    <section className="pro-availability">
+      <h2>Ouvrir des créneaux · {dateLabel(selectedDate)}</h2>
+      <p>Indique quand tu peux recevoir. Les rendez-vous restent sur des créneaux de 45 min.</p>
+      <OpenRange key={selectedDate} date={selectedDate} onOpened={() => setOpeningRevision(revision => revision + 1)} />
+    </section>
+  </>;
+
+  if (availabilityOnly) return <main className="pro-app-width pro-app-view">
+    <header className="pro-app-title"><h1>Disponibilités</h1></header>
+    <p className="pro-now-date">Les rendez-vous existants restent protégés.</p>
+    <div className="pro-home-layout">
+      <section>
+        <div className="spread"><h2>Horaires de la semaine<br /><small>{dateLabel(weekStart)} – {dateLabel(weekEnd)}</small></h2>{weekArrows}</div>
+        <div className="pro-app-lines">{weekDays.map(day => <button key={day.date} type="button" className="pro-app-row"
+          aria-pressed={selectedDate === day.date} onClick={() => { selectDay(day); setEditingAvailability(true); }}>
+          <span><strong className="pro-capitalize">{day.name}</strong><small>{dateLabel(day.date)}</small></span><span aria-hidden="true">›</span>
+        </button>)}</div>
+      </section>
+      <section><h2>Exceptions et blocages</h2><p>Choisissez un jour pour ouvrir une plage, fermer un créneau ou bloquer plusieurs heures.</p></section>
+    </div>
+    {editingAvailability && <PreviewDialog label="Modifier les disponibilités" onClose={() => setEditingAvailability(false)}>
+      <section className="pro-panel pro-app-sheet">
+        <header className="spread"><h2>Disponibilités · {dateLabel(selectedDate)}</h2>
+          <button type="button" className="pro-button" onClick={() => setEditingAvailability(false)}>Fermer</button></header>
+        {openingControls}
+        <details className="pro-slots">
+          <summary>Gérer les créneaux en ligne · {visibleStarts.size} libres</summary>
+          {slotsForDay?.error && <p role="alert">Impossible de charger les créneaux.</p>}
+          <div className="pro-inline">{availableTimes.map(time => <button key={time} type="button" className="pro-button" disabled={savingOpening}
+            aria-label={"Fermer le créneau de " + time} onClick={() => closeOpening(selectedDate, time)}>{time} ×</button>)}</div>
+          <BlockRange key={selectedDate} date={selectedDate} appointments={dayAppointments} onBlocked={() => setOpeningRevision(revision => revision + 1)} />
+        </details>
+      </section>
+    </PreviewDialog>}
+  </main>;
+
+  const monthLabel = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" }).format(currentDate);
+  const daysInMonth = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0).getDate();
+  const monthOffset = (new Date(currentDate.getFullYear(), currentDate.getMonth(), 1).getDay() + 6) % 7;
+  const visibleAppointments = agendaMode === "Liste" ? appointments.filter(item => item.date >= weekStart && item.date <= weekEnd)
+    .sort((a, b) => a.date.localeCompare(b.date) || timeInMinutes(a.time) - timeInMinutes(b.time)) : dayAppointments;
+  const timeline = [
+    ...dayAppointments.filter(occupiesTime).map(item => ({ item, time: item.time, duration: appointmentDuration(item) })),
+    ...availableTimes.map(time => ({ time, duration: 45 })),
+  ].filter(item => Number.isFinite(timeInMinutes(item.time)));
+  const nowMinutes = timeInMinutes(parisClock().slice(-5));
+  const start = Math.floor(Math.min(9 * 60, ...timeline.map(item => timeInMinutes(item.time))) / 60) * 60;
+  const end = Math.ceil(Math.max(19 * 60, ...timeline.map(item => timeInMinutes(item.time) + item.duration)) / 60) * 60;
+  const px = minutes => Math.round(minutes * 1.24);
 
   return (
     <main className="pro-view">
       <header className="pro-heading">
-        <div><p>Votre espace de travail</p><h1>Planning</h1></div>
+        <div><h1>Agenda</h1></div>
         <button className="pro-button" type="button" onClick={() => {
-          setCurrentDate(new Date());
+          setCurrentDate(new Date(today + "T12:00:00"));
           selectDay({ date: today, name: "Aujourd’hui" });
         }}>Aujourd’hui</button>
       </header>
-      <section className="pro-week-hours" aria-label="Heures de la semaine" aria-live="polite">
-        <div><h2>Heures réservées</h2><p>{dateLabel(weekStart)} – {dateLabel(weekEnd)}</p></div>
-        <div>
-          <strong>{loadingWeek ? "…" : formatDuration(bookedMinutes)}</strong>
-          <p>{!loadingWeek && bookedThisWeek.length + " rendez-vous"}</p>
-        </div>
-        <div className="pro-worked"><h2>Heures travaillées</h2>
-          <strong>{loadingWeek ? "…" : formatDuration(completedMinutes)}</strong>
-          <p>{!loadingWeek && completedThisWeek.length + " rendez-vous effectués"}</p>
-        </div>
-      </section>
+      <div className="pro-agenda-modes" aria-label="Mode d’affichage">
+        {["Journée", "Semaine", "Mois", "Liste"].map(mode => <button className="pro-button" type="button" key={mode}
+          aria-pressed={agendaMode === mode} onClick={() => setAgendaMode(mode)}>{mode}</button>)}
+      </div>
       <div className="pro-dashboard">
         <section className="pro-panel">
           <div className="pro-week-head">
-            <h2>{dateLabel(weekDays[0].date)} – {dateLabel(weekDays[6].date)}</h2>
-            <div className="pro-inline">
-              <button type="button" className="pro-button pro-week-arrow" aria-label="Semaine précédente" onClick={() => changeWeek(-1)}>‹</button>
-              <button type="button" className="pro-button pro-week-arrow" aria-label="Semaine suivante" onClick={() => changeWeek(1)}>›</button>
-            </div>
+            <h2 className="pro-capitalize">{agendaMode === "Mois" ? monthLabel : dateLabel(weekStart) + " – " + dateLabel(weekEnd)}</h2>
+            {weekArrows}
           </div>
           <label className="pro-date-jump">Aller à une date
             <input type="date" value={selectedDate} onChange={event => {
@@ -405,30 +479,46 @@ function Admin() {
               selectDay({ date });
             }} />
           </label>
-          <div className="pro-days" aria-label="Jours de la semaine" aria-busy={loadingWeek}>
+          {agendaMode === "Mois" ? <div className="pro-month-picker" aria-label="Jours du mois">
+            {DAYS_ORDER.map(day => <small key={day}>{day.slice(0, 3)}</small>)}
+            {Array.from({ length: monthOffset }, (_, i) => <span key={"empty" + i} />)}
+            {Array.from({ length: daysInMonth }, (_, i) => {
+              const date = formatDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), i + 1, 12));
+              const count = appointments.filter(item => item.date === date && occupiesTime(item)).length;
+              return <button type="button" className="pro-button" key={date} aria-pressed={selectedDate === date}
+                aria-label={dateLabel(date) + ", " + count + " rendez-vous"} onClick={() => selectDay({ date })}>
+                {i + 1}{count > 0 && <span aria-hidden="true"> •</span>}
+              </button>;
+            })}
+          </div> : <div className="pro-days" aria-label="Jours de la semaine" aria-busy={loadingWeek}>
             {weekDays.map(day => {
               const count = appointments.filter(item => item.date?.split("T")[0] === day.date && occupiesTime(item)).length;
               return <button key={day.date} type="button" aria-pressed={selectedDate === day.date} onClick={() => selectDay(day)}>
                 <span>{day.name.slice(0, 3)}.</span><strong>{Number(day.date.slice(-2))}</strong><small>{count} RDV</small>
               </button>;
             })}
-          </div>
+          </div>}
           <div className="pro-day-detail">
-            <section className="pro-availability">
-              <h2>Ouvrir des créneaux · {dateLabel(selectedDate)}</h2>
-              <p>Indique quand tu peux recevoir. Les rendez-vous restent sur des créneaux de 45 min.</p>
-              <OpenRange key={selectedDate} date={selectedDate}
-                onOpened={() => setOpeningRevision(revision => revision + 1)} />
-            </section>
+            {openingControls}
             <div className="pro-week-head">
               <h2>Rendez-vous · {dateLabel(selectedDate)}</h2>
               <button type="button" className="pro-button pro-primary" disabled={availableTimes.length === 0}
                 onClick={() => setManualBooking({ date: selectedDate, times: availableTimes, initialTime: "" })}>+ Ajouter un rendez-vous</button>
             </div>
-            {loadingWeek ? <p role="status">Chargement…</p> : dayAppointments.length === 0 && <p>Aucun rendez-vous ce jour.</p>}
-            {dayAppointments.map(item => (
+            {loadingWeek ? <p role="status">Chargement…</p> : visibleAppointments.length === 0 && <p>Aucun rendez-vous sur cette période.</p>}
+            {agendaMode === "Journée" && timeline.length > 0 && <div className="pro-timeline" aria-label="Agenda horaire" style={{ "--hour": px(60) + "px", height: px(end - start) }}>
+              {Array.from({ length: (end - start) / 60 }, (_, i) => <small key={i} style={{ top: px(i * 60) }}>{Math.floor(start / 60) + i}h</small>)}
+              {timeline.map(({ item, time, duration }) => <button className={"pro-timeline-event" + (item ? "" : " free")} type="button"
+                key={item?.id ?? time} style={{ top: px(timeInMinutes(time) - start), height: px(duration) - 3 }}
+                onClick={() => item ? setEditingAppointment({ ...item }) : setManualBooking({ date: selectedDate, times: availableTimes, initialTime: time })}>
+                <strong>{time} · {item ? item.name : "Libre"}</strong><span>{item ? item.service + " · " + (item.status || "Confirmé") : "Ajouter un rendez-vous"}</span>
+              </button>)}
+              {selectedDate === today && nowMinutes >= start && nowMinutes < end &&
+                <span className="pro-timeline-now" style={{ top: px(nowMinutes - start) }} aria-label="Heure actuelle" />}
+            </div>}
+            {visibleAppointments.filter(item => agendaMode !== "Journée" || !occupiesTime(item)).map(item => (
               <div className="pro-entry" key={item.id}>
-                <strong>{item.time}</strong><div><b>{item.name}</b><small>{item.service} · {item.status || "Confirmé"}</small></div>
+                <strong>{agendaMode === "Liste" ? dateLabel(item.date) + " · " : ""}{item.time}</strong><div><b>{item.name}</b><small>{item.service} · {item.status || "Confirmé"}</small></div>
                 <button className="pro-button" type="button" onClick={() => setEditingAppointment({ ...item })}>Modifier</button>
               </div>
             ))}
@@ -461,6 +551,7 @@ function Admin() {
           <Link className="studio-text-link" to="/admin/rendez-vous">Tous les rendez-vous</Link>
         </aside>
       </div>
+      {agendaMode !== "Mois" && hours}
       {editingAppointment && <EditModal key={editingAppointment.id} appointment={editingAppointment}
         onSave={saveAppointment} onDelete={deleteAppointment} onClose={() => setEditingAppointment(null)} />}
       {manualBooking && <ManualAppointment {...manualBooking} onClose={() => setManualBooking(null)}
@@ -469,4 +560,9 @@ function Admin() {
   );
 }
 
-export default Admin;
+export default function Admin({ availabilityOnly = false }) {
+  const [params] = useSearchParams();
+  const date = params.get("date");
+  return <Agenda key={params.toString()} requestedDate={/^\d{4}-\d{2}-\d{2}$/.test(date || "") && !Number.isNaN(new Date(date).getTime()) ? date : null}
+    requestedId={params.get("rdv")} requestedSlot={params.get("creneau")} availabilityOnly={availabilityOnly} />;
+}
