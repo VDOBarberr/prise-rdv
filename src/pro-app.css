@@ -84,3 +84,8 @@
 .pro-stats-range label{display:grid;gap:4px;font-size:.85rem}
 .pro-stats-section{margin-top:16px}
 .pro-stats-section section>meter{display:block;width:100%;height:10px}
+.pro-timeline-event.with-finish{right:80px}
+.pro-timeline-finish{position:absolute;right:0;width:74px;padding-inline:3px}
+.pro-quick-finish{font-size:.77rem;white-space:nowrap}
+.pro-quick-finish:disabled{opacity:1;background:#edf1e8;color:#354430}
+.pro-entry-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}

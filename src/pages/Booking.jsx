@@ -214,7 +214,7 @@ function Booking() {
           <p>{dateLabel} à {confirmationData.time}</p>
           <a className="studio-text-link" href="https://www.google.com/maps/search/?api=1&query=20%20Rue%20du%20Marteloir%2C%2080910%20Bouchoir"
             target="_blank" rel="noopener noreferrer">20 rue du Marteloir, Bouchoir · Itinéraire</a>
-          <Link className="studio-button studio-button-dark" to="/mes-rendez-vous">Mes rendez-vous</Link>
+          <Link className="studio-button studio-button-dark" to="/mon-espace">Accéder à mon espace</Link>
         </section>
       ) : (
         <form className="vdo-book-grid" onSubmit={createAppointment}>

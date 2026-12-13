@@ -1,0 +1,14 @@
+.customer-account .lookup-intro h1{max-width:14ch}
+.customer-account input{width:100%;border:1px solid #d6d8d0;border-radius:8px;font-size:16px;min-height:48px;padding:8px;background:var(--paper)}
+.customer-account .lookup-search:disabled{opacity:.55}
+.account-actions{display:flex;flex-wrap:wrap;gap:6px}
+.account-guest-link,.account-state,.customer-account .pro-push{margin-top:11px}
+.account-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;border-radius:9px;background:#eeeee9}
+.account-tabs button{min-height:44px;padding:4px;border-radius:7px;font-size:.88rem}
+.account-tabs button[aria-pressed=true]{background:white;font-weight:750}
+.account-loyalty{padding:15px;margin-top:12px;border-radius:14px;background:#151713;color:#fafbf7}
+.account-loyalty h2{font-weight:770}.account-loyalty p{color:#e0e5d8;margin-top:5px}
+.account-stamps{display:grid;grid-template-columns:repeat(auto-fit,minmax(34px,1fr));gap:5px;margin:12px 0}
+.account-stamps span{display:grid;place-items:center;min-height:35px;border:1px dashed #7e8d75;border-radius:8px;color:#dce7d2;font-size:.85rem}
+.account-stamps span.filled{background:#e0e9ce;color:#253121;border-style:solid;font-weight:780}
+@media(prefers-reduced-motion:no-preference){.account-loyalty{animation:lookup-rise .24s ease-out both}}

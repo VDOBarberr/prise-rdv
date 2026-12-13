@@ -19,7 +19,18 @@ const calendarDate = new Intl.DateTimeFormat("fr-FR", {
   timeZone: "Europe/Paris", day: "numeric", month: "long", year: "numeric",
 });
 
-export function formatPush(job) {
+const loyaltyMessages = {
+  reminder: ["Votre rendez-vous approche", "Votre rendez-vous chez VDO Barber est dans environ une heure.", "/mon-espace"],
+  stamp: ["Un tampon ajouté", "Consultez votre carte dans Mon espace.", "/mon-espace?onglet=fidelite"],
+  reward: ["Votre récompense est disponible", "Consultez votre carte de fidélité.", "/mon-espace?onglet=fidelite"],
+  test: ["Test VDO Barber", "Les notifications client sont actives sur cet appareil.", "/mon-espace"],
+};
+
+export function formatPush(job, customer = false) {
+  if (customer) {
+    const [title, body, path] = loyaltyMessages[job.kind] ?? loyaltyMessages.test;
+    return { title, body, path, tag: `vdo-client-${job.event_id}` };
+  }
   const tag = `vdo-push-${job.event_id}`;
   if (job.kind === "test") {
     return { title: titles.test, body: "Les notifications sont actives sur cet appareil.", tag };

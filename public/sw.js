@@ -18,20 +18,23 @@ self.addEventListener("push", (event) => {
     body: payload?.body || "Ouvrez votre espace administrateur.",
     icon: "/images/vdo-app-192.png",
     tag: payload?.tag,
+    data: { path: payload?.path },
   }));
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil((async () => {
-    const target = new URL("/admin", self.location.origin).href;
+    const path = event.notification.data?.path;
+    const destination = ["/mon-espace", "/mon-espace?onglet=fidelite"].includes(path) ? path : "/admin";
+    const target = new URL(destination, self.location.origin).href;
     const windows = await clients.matchAll({ type: "window", includeUncontrolled: true });
     const exact = windows.find((client) => client.url === target);
     if (exact) return exact.focus();
-    const admin = windows.find((client) => new URL(client.url).origin === self.location.origin &&
-      new URL(client.url).pathname.startsWith("/admin/"));
-    if (admin) {
-      const navigated = await admin.navigate(target).catch(() => null);
+    const existing = windows.find((client) => new URL(client.url).origin === self.location.origin &&
+      (destination === "/admin" ? new URL(client.url).pathname.startsWith("/admin/") : new URL(client.url).pathname === "/mon-espace"));
+    if (existing) {
+      const navigated = await existing.navigate(target).catch(() => null);
       if (navigated) return navigated.focus();
     }
     return clients.openWindow(target);

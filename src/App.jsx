@@ -9,11 +9,13 @@ const Prestations = lazy(() => import("./pages/Prestations"));
 const Infos = lazy(() => import("./pages/Infos"));
 const Galerie = lazy(() => import("./pages/Galerie"));
 const MesRendezVous = lazy(() => import("./pages/MesRendezVous"));
+const CustomerAccount = lazy(() => import("./pages/CustomerAccount"));
 const Login = lazy(() => import("./pages/Login"));
 const ProLayout = lazy(() => import("./components/ProLayout"));
 const Admin = lazy(() => import("./pages/Admin"));
 const ProHome = lazy(() => import("./pages/ProHome"));
 const ProClients = lazy(() => import("./pages/ProClients"));
+const ProLoyalty = lazy(() => import("./pages/ProLoyalty"));
 const ProMore = lazy(() => import("./pages/ProMore"));
 const ProNotifications = lazy(() => import("./pages/ProMore").then(module => ({ default: module.ProNotifications })));
 const ProServices = lazy(() => import("./pages/ProMore").then(module => ({ default: module.ProServices })));
@@ -49,6 +51,7 @@ export default function App() {
             <Route path="infos" element={<Infos />} />
             <Route path="galerie" element={<Galerie />} />
             <Route path="mes-rendez-vous" element={<MesRendezVous />} />
+            <Route path="mon-espace" element={<CustomerAccount />} />
             <Route path="login" element={<Login />} />
           </Route>
           <Route path="admin" element={<ProLayout />}>
@@ -56,6 +59,7 @@ export default function App() {
             <Route path="agenda" element={<Admin />} />
             <Route path="disponibilites" element={<Admin availabilityOnly />} />
             <Route path="clients" element={<ProClients />} />
+            <Route path="fidelite" element={<ProLoyalty />} />
             <Route path="plus" element={<ProMore />} />
             <Route path="notifications" element={<ProNotifications />} />
             <Route path="prestations" element={<ProServices />} />

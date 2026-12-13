@@ -15,7 +15,7 @@ const links = [
 
 function ProNavigation() {
   const { pathname } = useLocation();
-  const related = ["/admin/disponibilites", "/admin/notifications", "/admin/prestations", "/admin/parametres"];
+  const related = ["/admin/disponibilites", "/admin/notifications", "/admin/prestations", "/admin/parametres", "/admin/fidelite"];
   return (
     <div className="pro-app">
       <header className="pro-app-top"><div className="pro-app-width">

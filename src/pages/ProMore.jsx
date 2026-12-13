@@ -10,6 +10,7 @@ export default function ProMore() {
     <div className="pro-app-lines">
       <ProLink to="/admin/disponibilites" title="Disponibilités" description="Horaires par semaine et blocages" />
       <ProLink to="/admin/prestations" title="Prestations" description="Tarifs, durées et conditions" />
+      <ProLink to="/admin/fidelite" title="Fidélité" description="Récompense, objectif et cartes clients" />
       <ProLink to="/admin/notifications" title="Notifications" description="Activation et test sur cet appareil" />
       <ProLink to="/admin/parametres" title="Paramètres" description="Site public et compte administrateur" />
     </div>

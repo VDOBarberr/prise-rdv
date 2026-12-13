@@ -5,7 +5,7 @@ const links = [
   ["/", "Accueil", "home"],
   ["/prestations", "Prestations", "list"],
   ["/reservation", "Réserver", "calendar"],
-  ["/mes-rendez-vous", "Mes RDV", "users"],
+  ["/mon-espace", "Mon espace", "users"],
   ["/infos", "Infos", "info"],
 ];
 

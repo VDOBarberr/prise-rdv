@@ -10,3 +10,9 @@ export const supabase = createClient(
   supabaseUrl,
   supabaseKey
 )
+
+export function createCustomerClient() {
+  return createClient(supabaseUrl, supabaseKey, {
+    auth: { storageKey: "vdo-customer-auth", persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+  })
+}

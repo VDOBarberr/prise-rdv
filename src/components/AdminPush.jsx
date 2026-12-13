@@ -8,8 +8,8 @@ const standalone = window.matchMedia("(display-mode: standalone)").matches || na
 const needsInstall = !standalone && (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 
-async function deviceAction(action, subscription, keys = {}) {
-  const { data, error } = await supabase.rpc("booking_push_device", {
+async function deviceAction(client, rpc, action, subscription, keys = {}) {
+  const { data, error } = await client.rpc(rpc, {
     p_action: action,
     p_endpoint: subscription.endpoint,
     ...keys,
@@ -29,7 +29,9 @@ function needsNewKey(subscription, key) {
     new Uint8Array(saved).some((byte, index) => byte !== key[index]));
 }
 
-export default function AdminPush() {
+export default function AdminPush({ customerClient } = {}) {
+  const client = customerClient || supabase;
+  const rpc = customerClient ? "loyalty_push_device" : "booking_push_device";
   const worker = useRef(null);
   const currentSubscription = useRef(null);
   const [state, setState] = useState("loading");
@@ -47,7 +49,7 @@ export default function AdminPush() {
         currentSubscription.current = subscription;
         const active = subscription && !needsNewKey(subscription, subscriptionKey(vapidKey)) &&
           Notification.permission === "granted" &&
-          await deviceAction("status", subscription);
+          await deviceAction(client, rpc, "status", subscription);
         if (mounted) setState(active ? "enabled" : "ready");
       } catch {
         if (mounted) setState("error");
@@ -55,7 +57,7 @@ export default function AdminPush() {
     }
     initialize();
     return () => { mounted = false; };
-  }, []);
+  }, [client, rpc]);
 
   async function enable() {
     setBusy(true);
@@ -69,7 +71,7 @@ export default function AdminPush() {
       const key = subscriptionKey(vapidKey);
       let subscription = currentSubscription.current;
       if (needsNewKey(subscription, key)) {
-        await deviceAction("disable", subscription);
+        await deviceAction(client, rpc, "disable", subscription);
         await subscription.unsubscribe();
         currentSubscription.current = null;
         subscription = null;
@@ -78,8 +80,8 @@ export default function AdminPush() {
       subscription ??= await manager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
       currentSubscription.current = subscription;
       const { keys } = subscription.toJSON();
-      if (!await deviceAction("enable", subscription, { p_p256dh: keys.p256dh, p_auth: keys.auth })) {
-        setMessage("Cet appareil est déjà associé à un autre compte administrateur.");
+      if (!await deviceAction(client, rpc, "enable", subscription, { p_p256dh: keys.p256dh, p_auth: keys.auth })) {
+        setMessage("Cet appareil est déjà associé à un autre compte.");
         return;
       }
       setState("enabled");
@@ -103,16 +105,14 @@ export default function AdminPush() {
         setMessage("Réactivez les notifications sur cet appareil.");
         return;
       }
-      const success = await deviceAction(action, subscription);
+      const success = await deviceAction(client, rpc, action, subscription);
       if (action === "disable") {
         setState("ready");
         setMessage("Notifications désactivées sur cet appareil.");
-        await subscription.unsubscribe().catch(() => {});
-        currentSubscription.current = null;
       } else {
         if (success) {
           setMessage("Test mis en file. Attendez environ une minute.");
-        } else if (await deviceAction("status", subscription)) {
+        } else if (await deviceAction(client, rpc, "status", subscription)) {
           setMessage("Patientez une minute entre deux tests.");
         } else {
           setState("ready");
@@ -128,7 +128,7 @@ export default function AdminPush() {
 
   return (
     <details className="pro-panel pro-push">
-      <summary>Notifications</summary>
+      <summary>{customerClient ? "Notifications téléphone" : "Notifications"}</summary>
       {!vapidKey ? <p>Les notifications seront disponibles après leur configuration.</p> :
         needsInstall ? <p>Sur iPhone ou iPad, ouvrez le site dans Safari, touchez Partager, puis « Sur l’écran d’accueil ». Ouvrez ensuite VDO Barber depuis son icône.</p> :
         !supported ? <p>Les notifications sont indisponibles dans ce navigateur.</p> :

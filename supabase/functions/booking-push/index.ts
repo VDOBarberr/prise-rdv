@@ -39,14 +39,14 @@ async function rpc(name: string, args: Record<string, string> = {}) {
   return response.status === 204 ? null : response.json();
 }
 
-async function deliver(job: Delivery, vapidDetails: { subject: string; publicKey: string; privateKey: string }) {
+async function deliver(job: Delivery, vapidDetails: { subject: string; publicKey: string; privateKey: string }, customer: boolean) {
   try {
     const url = new URL(job.endpoint);
     const allowed = /^(?:[a-z0-9-]+\.)*push\.apple\.com$|^fcm\.googleapis\.com$|^updates\.push\.services\.mozilla\.com$|^(?:[a-z0-9-]+\.)+notify\.windows\.com$/;
     if (url.protocol !== "https:" || url.port || url.username || url.password || !allowed.test(url.hostname)) return false;
     const request = webPush.generateRequestDetails({
       endpoint: job.endpoint, keys: { p256dh: job.p256dh, auth: job.auth_key },
-    }, JSON.stringify(formatPush(job)), { vapidDetails, TTL: 900, urgency: "high" });
+    }, JSON.stringify(formatPush(job, customer)), { vapidDetails, TTL: 900, urgency: "high" });
 
     const headers = new Headers(request.headers);
     headers.delete("Content-Length");
@@ -59,7 +59,7 @@ async function deliver(job: Delivery, vapidDetails: { subject: string; publicKey
     });
     await response.body?.cancel();
     if (response.status === 404 || response.status === 410) {
-      await rpc("booking_push_expire", { p_device_id: job.device_id, p_endpoint: job.endpoint, p_auth: job.auth_key });
+      await rpc(customer ? "loyalty_push_expire" : "booking_push_expire", { p_device_id: job.device_id, p_endpoint: job.endpoint, p_auth: job.auth_key });
     }
     return response.ok;
   } catch {
@@ -79,11 +79,12 @@ Deno.serve(async (request) => {
   }
   try {
     webPush.setVapidDetails(subject, publicKey, privateKey);
-    const jobs: Delivery[] = await rpc("booking_push_claim");
+    const customer = new URL(request.url).searchParams.get("audience") === "client";
+    const jobs: Delivery[] = await rpc(customer ? "loyalty_push_claim" : "booking_push_claim");
     let accepted = 0;
     for (let offset = 0; offset < jobs.length; offset += 10) {
       const results = await Promise.all(jobs.slice(offset, offset + 10)
-        .map((job) => deliver(job, { subject, publicKey, privateKey })));
+        .map((job) => deliver(job, { subject, publicKey, privateKey }, customer)));
       accepted += results.filter(Boolean).length;
     }
     if (accepted !== jobs.length) console.warn("Web Push refusés ou indéterminés", jobs.length - accepted);

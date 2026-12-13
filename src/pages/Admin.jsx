@@ -53,6 +53,8 @@ function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly })
   const [appointments, setAppointments] = useState([]); // semaine affichée
   const [upcomingRaw, setUpcomingRaw] = useState([]); // prochains rendez-vous (petite liste)
   const [editingAppointment, setEditingAppointment] = useState(null);
+  const [completion, setCompletion] = useState("");
+  const completing = useRef(new Set());
   const [selectedDay, setSelectedDay] = useState(() => ({ date: initialDate }));
   const [loadingWeek, setLoadingWeek] = useState(true);
 
@@ -195,6 +197,23 @@ function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly })
   }
 
   // MODIFIER RENDEZ-VOUS
+  async function finishAppointment(item) {
+    if (completing.current.has(item.id)) return;
+    completing.current.add(item.id);
+    setCompletion("Enregistrement…");
+    try {
+      const { error } = await supabase.from("appointments").update({ status: "Effectué" })
+        .eq("id", item.id).or("status.eq.Confirmé,status.is.null").select("id").single();
+      if (error) throw error;
+      const apply = rows => rows.map(row => row.id === item.id ? { ...row, status: "Effectué" } : row);
+      setAppointments(apply);
+      setUpcomingRaw(apply);
+      setCompletion("Prestation terminée.");
+    } catch {
+      setCompletion("Impossible de terminer la prestation. Actualisez le planning et réessayez.");
+    } finally { completing.current.delete(item.id); }
+  }
+
   async function saveAppointment(draft) {
     const updatedAppointment = { ...draft, date: draft.date?.split("T")[0] };
 
@@ -333,6 +352,13 @@ function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly })
   const start = Math.floor(Math.min(9 * 60, ...timeline.map(item => timeInMinutes(item.time))) / 60) * 60;
   const end = Math.ceil(Math.max(19 * 60, ...timeline.map(item => timeInMinutes(item.time) + item.duration)) / 60) * 60;
   const px = minutes => Math.round(minutes * 1.24);
+  function quickFinish(item, className = "", style = undefined) {
+    const finished = item.status === "Effectué";
+    if (!finished && item.status && item.status !== "Confirmé") return null;
+    return <button type="button" className={"pro-button pro-quick-finish " + className} style={style}
+      disabled={finished} aria-label={(finished ? "Prestation terminée pour " : "Terminer la prestation de ") + item.name}
+      onClick={() => finishAppointment(item)}>{finished ? "✓ Terminé" : "Terminer"}</button>;
+  }
 
   return (
     <main className="pro-view">
@@ -386,21 +412,29 @@ function Agenda({ requestedDate, requestedId, requestedSlot, availabilityOnly })
             <div className="pro-week-head">
               <h2>Rendez-vous · {["Liste", "Semaine"].includes(agendaMode) ? dateLabel(weekStart) + " – " + dateLabel(weekEnd) : dateLabel(selectedDate)}</h2>
             </div>
+            {completion && <p role="status">{completion}</p>}
             {loadingWeek ? <p role="status">Chargement…</p> : visibleAppointments.length === 0 && <p>Aucun rendez-vous sur cette période.</p>}
             {agendaMode === "Journée" && timeline.length > 0 && <div className="pro-timeline" aria-label="Agenda horaire" style={{ "--hour": px(60) + "px", height: px(end - start) }}>
               {Array.from({ length: (end - start) / 60 }, (_, i) => <small key={i} style={{ top: px(i * 60) }}>{Math.floor(start / 60) + i}h</small>)}
-              {timeline.map(({ item, time, duration }) => <button className={"pro-timeline-event" + (item ? "" : " free")} type="button"
-                key={item?.id ?? time} style={{ top: px(timeInMinutes(time) - start), height: px(duration) - 3 }}
-                onClick={() => item ? setEditingAppointment({ ...item }) : setManualBooking({ date: selectedDate, times: availableTimes, initialTime: time })}>
-                <strong>{time} · {item ? item.name : "Libre"}</strong><span>{item ? item.service + " · " + (item.status || "Confirmé") : "Ajouter un rendez-vous"}</span>
-              </button>)}
+              {timeline.map(({ item, time, duration }) => {
+                const top = px(timeInMinutes(time) - start);
+                const quick = item && quickFinish(item, "pro-timeline-finish", { top: top + 5 });
+                return <div key={item?.id ?? time}>
+                  <button className={"pro-timeline-event" + (item ? "" : " free") + (quick ? " with-finish" : "")} type="button"
+                    style={{ top, height: px(duration) - 3 }}
+                    onClick={() => item ? setEditingAppointment({ ...item }) : setManualBooking({ date: selectedDate, times: availableTimes, initialTime: time })}>
+                    <strong>{time} · {item ? item.name : "Libre"}</strong><span>{item ? item.service + " · " + (item.status || "Confirmé") : "Ajouter un rendez-vous"}</span>
+                  </button>
+                  {quick}
+                </div>;
+              })}
               {selectedDate === today && nowMinutes >= start && nowMinutes < end &&
                 <span className="pro-timeline-now" style={{ top: px(nowMinutes - start) }} aria-label="Heure actuelle" />}
             </div>}
             {visibleAppointments.filter(item => agendaMode !== "Journée" || !occupiesTime(item)).map(item => (
               <div className="pro-entry" key={item.id}>
                 <strong>{["Liste", "Semaine"].includes(agendaMode) ? dateLabel(item.date) + " · " : ""}{item.time}</strong><div><b>{item.name}</b><small>{item.service} · {item.status || "Confirmé"}</small></div>
-                <button className="pro-button" type="button" onClick={() => setEditingAppointment({ ...item })}>Modifier</button>
+                <div className="pro-entry-actions">{quickFinish(item)}<button className="pro-button" type="button" onClick={() => setEditingAppointment({ ...item })}>Modifier</button></div>
               </div>
             ))}
             {openingControls}
